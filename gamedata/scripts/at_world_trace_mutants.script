@@ -1,0 +1,362 @@
+--- at_world_trace_mutants: the mutant half of the world trace - contact, overshoot, orbit, stuck and jump lines near the player, alifetactics_world.log
+
+local RegisterScriptCallback, UnregisterScriptCallback = RegisterScriptCallback, UnregisterScriptCallback
+local time_global, db, tostring = time_global, db, tostring
+local math_sqrt, math_min = math.sqrt, math.min
+local string_format, table_concat, table_remove = string.format, table.concat, table.remove
+
+local log = xlog.get_logger("AT.WORLD", { outfile = "alifetactics_world.log", level = "DEBUG" })
+local PATH_FREE = rawget(_G, "monster_path_capturer") and monster_path_capturer.none
+
+local MOB_SAMPLE_MS       = 500
+local MOB_CONTACT_ENTER_M = 3.5
+local MOB_CONTACT_EXIT_M  = 4.5
+local MOB_IDLE_MS         = 1200
+local MOB_APPROACH_FROM_M = 7
+local MOB_CLOSE_VR        = -2
+local MOB_OPEN_VR         = 1
+local MOB_OVERSHOOT_M     = 2.2
+local MOB_ORBIT_MIN_M     = 2.5
+local MOB_ORBIT_MAX_M     = 6
+local MOB_ORBIT_VR        = 0.8
+local MOB_ORBIT_VT        = 2
+local MOB_ORBIT_MIN_MS    = 1200
+local MOB_STALL_REAL      = 0.3
+local MOB_WANTS_MOVE      = 0.3
+local MOB_MOVING_EPS      = 0.1
+local MOB_HIST_DEPTH      = 2
+local MOB_STUCK_MS        = 1200
+local MOB_STUCK_RELOG_MS  = 5000
+-- The jump log: a takeoff within match_ms of our jump fire is ours; moves are the rec.fired_move keys that launch a jump.
+local JUMP = {
+    match_ms = 1500,
+    moves = {
+        high_leap = true, punishing_leap = true, hunting_leap = true, feral_leap = true,
+        catching_leap = true, cutoff_leap = true, closing_leap = true, claw = true,
+    },
+}
+
+local _enabled = false
+local _radius_sqr = 0
+local _mob = {}
+local _mob_ms, _mob_n = 0, 0
+local _mut_dmg, _mut_hits, _mut_t0 = 0, 0, 0
+
+-- The mutant driver column with its gate suffix ("PUNISHING LEAP[int, pers, wild]"); "-" when idle.
+local function _format_mob_driver(id, driver)
+    if not driver or driver == "-" then return "-" end
+    local rec = at_mutants.get_mutant_record(id)
+    local gate = rec and rec.gate
+    if not gate then return driver end
+    return driver .. "[" .. gate .. "]"
+end
+
+local function _on_actor_hit(_obj, amount, _local_direction, who, _bone_index)
+    if not (who and amount and amount > 0) then return end
+    local mob = _mob[who:id()]
+    if not mob then return end
+    mob.hits = (mob.hits or 0) + 1
+    mob.hit_ms = time_global()
+    _mut_dmg = _mut_dmg + amount
+    _mut_hits = _mut_hits + 1
+    log.info("[WORLD] mob id=%d %s HIT state=%s drv=%s d=%.1f stuck=%s", who:id(), mob.name or "?",
+        at_core.get_mob_state_name(mob.state), _format_mob_driver(who:id(), at_mutants.get_driver(who:id())),
+        mob.d, mob.stuck_ms and "y" or "n")
+end
+
+local function _log_mob_contact(mob, id, tg, jumping)
+    local contact = mob.contact
+    contact.min_d = math_min(contact.min_d, mob.d)
+    if (mob.hit_ms and mob.hit_ms > contact.last_event_ms) or jumping then contact.last_event_ms = tg end
+    if tg - contact.last_event_ms >= MOB_IDLE_MS then
+        contact.idle_ms = contact.idle_ms + (tg - mob.sampled_ms)
+    end
+    if mob.d <= MOB_CONTACT_EXIT_M then return end
+    local hits = (mob.hits or 0) - contact.hits0
+    mob.contact_hits = mob.contact_hits + hits
+    log.info("[WORLD] mob id=%d contact end dur=%.1fs hits=%d min=%.1f idle=%.1fs stuck=%s", id,
+        (tg - contact.t0) / 1000, hits, contact.min_d, contact.idle_ms / 1000, contact.stuck and "y" or "n")
+    mob.contact = nil
+end
+
+local function _try_open_mob_approach(mob, vr)
+    if mob.d > MOB_APPROACH_FROM_M and vr < MOB_CLOSE_VR then
+        mob.approach = { min_d = mob.d, hits0 = mob.hits or 0, jumped = false }
+    end
+end
+
+local function _log_mob_overshoot(mob, id, vr, jumping)
+    local app = mob.approach
+    if not app then return _try_open_mob_approach(mob, vr) end
+    app.min_d = math_min(app.min_d, mob.d)
+    if jumping then app.jumped = true end
+    if vr <= MOB_OPEN_VR or mob.d <= app.min_d + 1 then return end
+    if app.min_d < MOB_OVERSHOOT_M and (mob.hits or 0) == app.hits0 and not app.jumped then
+        mob.overshoots = mob.overshoots + 1
+        log.info("[WORLD] mob id=%d overshoot n=%d min=%.1f (ran through, nothing delivered)",
+            id, mob.overshoots, app.min_d)
+    end
+    mob.approach = nil
+end
+
+local function _log_mob_orbit(mob, id, tg, vr, vt)
+    local circling = mob.d >= MOB_ORBIT_MIN_M and mob.d <= MOB_ORBIT_MAX_M
+        and vr < MOB_ORBIT_VR and vr > -MOB_ORBIT_VR and vt > MOB_ORBIT_VT
+    if circling then
+        mob.orbit_t0 = mob.orbit_t0 or tg
+        return
+    end
+    if not mob.orbit_t0 then return end
+    local segment_ms = tg - mob.orbit_t0
+    if segment_ms >= MOB_ORBIT_MIN_MS then
+        mob.orbit_s = mob.orbit_s + segment_ms / 1000
+        log.info("[WORLD] mob id=%d orbit %.1fs (total %.1fs)", id, segment_ms / 1000, mob.orbit_s)
+    end
+    mob.orbit_t0 = nil
+end
+
+local function _read_mob_motion(mob, pos, ap, tg)
+    local dist = math_sqrt(pos:distance_to_sqr(ap))
+    local vr, vt, had_prev = 0, 0, mob.sampled_ms ~= nil
+    if had_prev and tg > mob.sampled_ms then
+        local dt = (tg - mob.sampled_ms) / 1000
+        vr = (dist - mob.d) / dt
+        local speed = math_sqrt((pos.x - mob.px) ^ 2 + (pos.z - mob.pz) ^ 2) / dt
+        local tangential_sqr = speed * speed - vr * vr
+        vt = tangential_sqr > 0 and math_sqrt(tangential_sqr) or 0
+    end
+    mob.d, mob.px, mob.pz = dist, pos.x, pos.z
+    return dist, vr, vt, had_prev
+end
+
+-- The four monster FSM memories (hit, sound, enemy, home) as one column string, read only when an edge prints.
+-- The #725 readers are all-or-nothing per exe, so one absent reader means all four are.
+local function _format_mob_memory(obj, tg)
+    local hit = xmonster.get_monster_hit_info(obj)
+    if not hit then return "mem=-" end
+    local snd = xmonster.get_monster_sound_info(obj)
+    local foe = xmonster.get_monster_enemy_info(obj)
+    local home = xmonster.get_monster_home_info(obj)
+    local seen = foe.time_last_seen
+    return string_format("hits=%d snd=%d/%d seen=%dms home=%s",
+        hit.count, snd.type, snd.count, seen > 0 and (tg - seen) or -1, tostring(home.has_home))
+end
+
+-- Ground-truth stall from the movement bind: the engine wants speed and is actively pathing, yet the body does not translate (real velocity ~ 0).
+-- A commanded-still mutant (a casting burer, a standing strike) has a zero target, so it never reads STUCK - no state whitelist or driver skip-list needed.
+local function _is_mob_stalled(mi)
+    return mi.velocity_target > MOB_WANTS_MOVE and mi.real_velocity < MOB_STALL_REAL
+        and mi.path_capturer == PATH_FREE and not mi.path_completed
+end
+
+-- The run-in-place watchdog: a ground-truth stall held past MOB_STUCK_MS logs STUCK, re-logged every MOB_STUCK_RELOG_MS with the growing duration.
+local function _check_mob_stuck(mob, mi, id, state_name, jumping, tg)
+    if not _is_mob_stalled(mi) then
+        mob.stuck_ms, mob.stuck_next, mob.stuck_logged = nil, nil, nil
+        return
+    end
+    mob.stuck_ms = mob.stuck_ms or tg
+    mob.stuck_next = mob.stuck_next or (mob.stuck_ms + MOB_STUCK_MS)
+    if tg < mob.stuck_next then return end
+    if mob.contact then mob.contact.stuck = true end
+    mob.stuck_next = tg + MOB_STUCK_RELOG_MS
+    if not mob.stuck_logged then
+        mob.stuck_logged = true
+        log.info("[WORLD] mob id=%d %s ONSET into STUCK; the %d beats before: %s", id, mob.name or "?",
+            MOB_HIST_DEPTH, table_concat(mob.hist or {}, " | "))
+    end
+    log.info("[WORLD] mob id=%d %s STUCK state=%s drv=%s dist=%.0f cur=%.2f tgt=%.2f real=%.2f air=%s dur=%dms",
+        id, mob.name or "?", state_name, _format_mob_driver(id, at_mutants.get_driver(id)),
+        mob.d, mi.velocity_current, mi.velocity_target, mi.real_velocity, jumping and "y" or "n", tg - mob.stuck_ms)
+end
+
+-- Note a fresh jump fire of ours from the mutant record; a fire already older than match_ms when first seen is never pending.
+local function _read_jump_fire(mob, id, tg)
+    local rec = at_mutants.get_mutant_record(id)
+    if not (rec and rec.fired_at and rec.fired_at ~= mob.jump_fired_at and JUMP.moves[rec.fired_move or ""]) then return end
+    mob.jump_fired_at = rec.fired_at
+    mob.jump_pending = tg - rec.fired_at <= JUMP.match_ms and rec.fired_move or nil
+end
+
+-- Open a flight at takeoff: ours while our jump fire is pending inside match_ms, else the engine's.
+local function _start_mob_jump(mob, obj, tg, ap)
+    local pos = obj:position()
+    local move = mob.jump_pending
+    if move and tg - mob.jump_fired_at > JUMP.match_ms then move = nil end
+    mob.air = { t0 = tg, seen = tg, x = pos.x, z = pos.z, dp = math_sqrt((pos.x - ap.x) ^ 2 + (pos.z - ap.z) ^ 2), move = move }
+    mob.jump_pending = nil
+end
+
+-- The jump log for every species near the player, read each monster update because the 500ms sample misses a 0.3s flight.
+-- A flight unseen past match_ms (the mob left the radius) is dropped; our fire with no airborne update by then logs as unseen.
+local function _log_mob_jump(mob, obj, id, tg, ap)
+    _read_jump_fire(mob, id, tg)
+    local jumping = obj:is_monster_jumping()
+    local air = mob.air
+    if air and tg - air.seen > JUMP.match_ms then
+        mob.air, air = nil, nil
+    end
+    if jumping then
+        if air then air.seen = tg else _start_mob_jump(mob, obj, tg, ap) end
+    elseif air then
+        local pos = obj:position()
+        log.info("[WORLD] mob id=%d %s JUMP by=%s move=%s dp=%.1f span=%.1fm air=%dms", id, mob.name or "?",
+            air.move and "ours" or "engine", air.move or "-", air.dp, math_sqrt((pos.x - air.x) ^ 2 + (pos.z - air.z) ^ 2), tg - air.t0)
+        mob.air = nil
+    elseif mob.jump_pending and tg - mob.jump_fired_at > JUMP.match_ms then
+        log.info("[WORLD] mob id=%d %s JUMP unseen move=%s (fired, no airborne update inside match_ms)", id, mob.name or "?", mob.jump_pending)
+        mob.jump_pending = nil
+    end
+end
+
+-- Keep the last MOB_HIST_DEPTH beat snapshots so the stuck onset can print what led into the freeze.
+local function _push_mob_hist(mob, mi, id, state_name, jumping)
+    local hist = mob.hist
+    if not hist then hist = {} mob.hist = hist end
+    hist[#hist + 1] = string_format("state=%s drv=%s cur=%.2f real=%.2f d=%.0f air=%s",
+        state_name, _format_mob_driver(id, at_mutants.get_driver(id)),
+        mi.velocity_current, mi.real_velocity, mob.d, jumping and "y" or "n")
+    while #hist > MOB_HIST_DEPTH do table_remove(hist, 1) end
+end
+
+local function _log_mob_edge(mob, obj, id, dist, tg)
+    local state = obj:get_monster_state()
+    local strength = obj:get_enemy_strength()
+    local jumping = obj:is_monster_jumping()
+    if not mob.name then mob.name = obj:name() or "?" end
+    local driver = at_mutants.get_driver(id)
+    if state ~= mob.state or strength ~= mob.strength or jumping ~= mob.jumping or driver ~= mob.driver then
+        log.info("[WORLD] mob id=%d %s scheme=%s state=%s str=%d jmp=%s drv=%s dist=%.0f %s",
+            id, mob.name, db.storage[id] and db.storage[id].active_scheme or "-",
+            at_core.get_mob_state_name(state), strength, jumping and "y" or "n",
+            _format_mob_driver(id, driver), dist, _format_mob_memory(obj, tg))
+        mob.state, mob.strength, mob.jumping, mob.driver = state, strength, jumping, driver
+    end
+    return jumping
+end
+
+-- Accumulate the velsummary (mean cur/tgt/real + the stalled-sample tally over the one stall predicate) and log the per-sample velocity when moving.
+-- mi is the movement record read once in _update_mob; it is non-nil here (the caller gates on the bind).
+local function _log_mob_velocity(mob, mi, id)
+    mob.vn = (mob.vn or 0) + 1
+    mob.vcur_sum = (mob.vcur_sum or 0) + mi.velocity_current
+    mob.vtgt_sum = (mob.vtgt_sum or 0) + mi.velocity_target
+    mob.vreal_sum = (mob.vreal_sum or 0) + mi.real_velocity
+    if _is_mob_stalled(mi) then mob.stalled = (mob.stalled or 0) + 1 end
+    if mi.velocity_target > MOB_MOVING_EPS or mi.velocity_current > MOB_MOVING_EPS then
+        log.debug("[WORLD] mob id=%d vel cur=%.2f tgt=%.2f real=%.2f pc=%s pa=%s cap=%d",
+            id, mi.velocity_current, mi.velocity_target, mi.real_velocity,
+            mi.path_completed and "y" or "n", mi.path_actual and "y" or "n", mi.path_capturer)
+    end
+end
+
+local function _update_mob(obj, id, tg, ap)
+    local mob = _mob[id]
+    if not mob then
+        mob = { next_ms = 0, contacts = 0, contact_hits = 0, overshoots = 0, orbit_s = 0 }
+        _mob[id] = mob
+    end
+    _log_mob_jump(mob, obj, id, tg, ap)
+    if tg < mob.next_ms then return end
+    local dist, vr, vt, had_prev = _read_mob_motion(mob, obj:position(), ap, tg)
+    local jumping = _log_mob_edge(mob, obj, id, dist, tg)
+    local mi = xmonster.get_monster_movement_info(obj)
+    if mi then
+        _log_mob_velocity(mob, mi, id)
+        if had_prev then
+            local state_name = at_core.get_mob_state_name(mob.state)
+            _check_mob_stuck(mob, mi, id, state_name, jumping, tg)
+            _push_mob_hist(mob, mi, id, state_name, jumping)
+        end
+    end
+    if mob.contact then
+        _log_mob_contact(mob, id, tg, jumping)
+    elseif dist <= MOB_CONTACT_ENTER_M and had_prev then
+        mob.contacts = mob.contacts + 1
+        mob.contact = { t0 = tg, hits0 = mob.hits or 0, min_d = dist, idle_ms = 0, last_event_ms = tg }
+        log.info("[WORLD] mob id=%d contact start n=%d", id, mob.contacts)
+        mob.approach = nil
+    end
+    if had_prev and not mob.contact then _log_mob_overshoot(mob, id, vr, jumping) end
+    if had_prev then _log_mob_orbit(mob, id, tg, vr, vt) end
+    mob.sampled_ms = tg
+    mob.next_ms = tg + MOB_SAMPLE_MS
+end
+
+local function _on_mob_update(obj)
+    if not _enabled then return end
+    if not (obj and obj:alive()) then return end
+    if not obj.get_monster_state then return end
+    local ac = db.actor
+    if not ac then return end
+    local ap = ac:position()
+    local pos = obj:position()
+    if (pos.x - ap.x) ^ 2 + (pos.z - ap.z) ^ 2 > _radius_sqr then return end
+    local timer = xprofiler.new_if(_enabled):start()
+    _update_mob(obj, obj:id(), time_global(), ap)
+    timer:stop()
+    _mob_ms, _mob_n = _mob_ms + timer:get_ms(), _mob_n + 1
+end
+
+-- A mutant leaving the world prints its summaries once, then its record drops.
+local function _on_unregister(se_obj)
+    if not se_obj then return end
+    local id = se_obj.id
+    local mob = _mob[id]
+    if not mob then return end
+    if mob.contacts > 0 or mob.overshoots > 0 or mob.orbit_s > 0 or (mob.hits or 0) > 0 then
+        log.info("[WORLD] mob id=%d %s summary contacts=%d hits_in=%d hits_total=%d overshoots=%d orbit=%.1fs",
+            id, mob.name or "?", mob.contacts, mob.contact_hits, mob.hits or 0, mob.overshoots, mob.orbit_s)
+    end
+    if (mob.vn or 0) > 0 then
+        log.info("[WORLD] mob id=%d %s velsummary samples=%d stalled=%d(%.0f%%) mean_cur=%.2f mean_tgt=%.2f mean_real=%.2f",
+            id, mob.name or "?", mob.vn, mob.stalled or 0, 100 * (mob.stalled or 0) / mob.vn,
+            mob.vcur_sum / mob.vn, mob.vtgt_sum / mob.vn, mob.vreal_sum / mob.vn)
+    end
+    _mob[id] = nil
+end
+
+--- Register the mutant trace; at_world_trace calls it when its Development toggle turns on.
+--- @param radius_sqr number the trace radius around the player, squared, owned by at_world_trace
+function start(radius_sqr)
+    if _enabled then return end
+    _enabled = true
+    _radius_sqr = radius_sqr
+    _mob, _mob_ms, _mob_n = {}, 0, 0
+    _mut_dmg, _mut_hits, _mut_t0 = 0, 0, time_global()
+    RegisterScriptCallback("monster_on_update",           _on_mob_update)
+    RegisterScriptCallback("actor_on_hit_callback",       _on_actor_hit)
+    RegisterScriptCallback("server_entity_on_unregister", _on_unregister)
+end
+
+--- Unregister the mutant trace; at_world_trace calls it when its Development toggle turns off.
+function stop()
+    if not _enabled then return end
+    _enabled = false
+    UnregisterScriptCallback("monster_on_update",           _on_mob_update)
+    UnregisterScriptCallback("actor_on_hit_callback",       _on_actor_hit)
+    UnregisterScriptCallback("server_entity_on_unregister", _on_unregister)
+end
+
+--- Write the mutant lines of the minute report (sample cost, the hits-on-actor KPI), then open the next window.
+function write_report()
+    if _mob_n > 0 then
+        log.info("[MOB] samples=%d total=%.1fms avg=%.3fms", _mob_n, _mob_ms, _mob_ms / _mob_n)
+        _mob_ms, _mob_n = 0, 0
+    end
+    local kpi_ms = time_global() - _mut_t0
+    if _mut_hits > 0 and kpi_ms > 0 then
+        log.info("[KPI] mutant hits on actor=%d over %.0fs = %.1f/min (dmg=%.1f)",
+            _mut_hits, kpi_ms / 1000, _mut_hits * 60000 / kpi_ms, _mut_dmg)
+    end
+    _mut_dmg, _mut_hits, _mut_t0 = 0, 0, time_global()
+end
+
+--- Log the mutant-hits-on-actor KPI for the window since the last call, then reset the window - the A/B scenario boundary, called from the console.
+--- @novalidate(conventions.unused_export, reason:"console-invoked KPI boundary for the A/B measurement; no in-code caller by design")
+function write_kpi(label)
+    local kpi_ms = time_global() - _mut_t0
+    log.info("[KPI] %s: mutant hits on actor=%d over %.0fs = %.1f/min (dmg=%.1f)",
+        tostring(label), _mut_hits, kpi_ms / 1000, kpi_ms > 0 and (_mut_hits * 60000 / kpi_ms) or 0, _mut_dmg)
+    _mut_dmg, _mut_hits, _mut_t0 = 0, 0, time_global()
+end

@@ -120,7 +120,7 @@ Effects          none              none                    planned
 Mutants          General           at_mutants              monster_on_update, the 600ms beat
                  one per species   at_mutants              the same beat
 Fixes                              the owning systems      locked toggles
-Development                        at_debug, at_world_trace, at_hud, at_test
+Development                        at_debug, at_world_trace, at_world_trace_mutants, at_hud, at_test
 ```
 
 The substrate has no MCM page: the record store, the faction gates, the effects resolver, the xcombat boundary and the GOAP graft.
@@ -136,7 +136,7 @@ at_ammo._run_monitor every 5s: AP box decay
 at_attachments._run_monitor every 3s: pending stalkers -> xslice, one per frame -> mount
 at_healing._run_monitor every 200ms: limp pose and its drop checks
 at_sound._run_pass every 500ms: accumulated step radius -> stamp hostiles inside it
-at_world_trace, at_hud: registered only while their Development toggle is on
+at_world_trace (with at_world_trace_mutants), at_hud: registered only while their Development toggle is on
 ```
 
 ![Control loop](img/control-loop.png)
@@ -725,7 +725,10 @@ Development is dev tooling, off in play. It measures outputs, because an intent 
 
 - `at_debug`: one logger, the `is_on()` gate, the formatters, the log-level refresh. Code tracing goes to `alifetactics.log`.
 - `at_world_trace`, registered only while its toggle is on, writes `alifetactics_world.log`: body slides and over-speed, combat that reads wrong, the minute report of hit and burst tables,
-  the hit-reply line for a stalker the player hits, mutant damage, stuck mutants, and one JUMP line per jump near the player, ours or the engine's.
+  and the hit-reply line for a stalker the player hits. It owns the toggle, the timers and the report, and starts and stops `at_world_trace_mutants` with them.
+  Three lines let a reader redraw a fight at any distance from the player: `[WORLD] scene` every 2s per stalker with an enemy (position, enemy, distance, sight both ways, concealment, action, driver),
+  `[WORLD] shot` per landed hit with its shooter, and `[WORLD] kill` per death with its killer.
+- `at_world_trace_mutants` writes the mutant lines to the same log: mutant damage on the player, contact, overshoot and orbit, stuck mutants, and one JUMP line per jump near the player, ours or the engine's.
 - `at_hud`: the debug HUD, two lines per NPC on a shared grid, coloured by the driving system. Mutant rows colour by MCM group and read `at_mutants.get_mutant_record` and `get_driver`.
 - `at_test`: console commands through `run_string`.
 
