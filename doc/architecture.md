@@ -730,7 +730,7 @@ Development is dev tooling, off in play. It measures outputs, because an intent 
   `[WORLD] shot` per landed hit with its shooter, and `[WORLD] kill` per death with its killer.
 - `at_world_trace_mutants` writes the mutant lines to the same log: mutant damage on the player, contact, overshoot and orbit, stuck mutants, and one JUMP line per jump near the player, ours or the engine's.
 - `at_hud`: the debug HUD, two lines per NPC on a shared grid, coloured by the driving system. Mutant rows colour by MCM group and read `at_mutants.get_mutant_record` and `get_driver`.
-- `at_test`: console commands through `run_string`.
+- `at_test`: console commands through `run_string`. Its mutant efficiency run writes `harness_at.log` and its manifest run writes `manifest_at.log`, both at INFO and flushed on every line.
 
 ## Hooks
 
