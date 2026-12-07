@@ -772,6 +772,9 @@ the monster hook set (xmonster)            Mutants                        probed
   The wrapper heals back the resisted fraction of the health grok_bo removed. It installs at `actor_on_first_update` and is inert without grok_bo.
 - Persistence: AT saves nothing. Every record, roll and pending set rebuilds after a load, and the monitor re-arms.
 - Companions: `combat_ignore_companions` keeps the takeover, the graft and the mutant driver off companions.
+- Engine baselines: AT runs on top of engine combat timers that are console settings, and reads only `ai_aim_min_speed` (`at_reaction.script:85`), so a modpack that changes the rest moves the engine side of AT's timing.
+  Defaults (xray `c61f18ba6`, the same on both lines): `ai_hold_position_inertia_base` 1000 plus `_random` 2000 ms, `ai_crouch_look_out_delta` 5000, `ai_wait_in_smart_cover_time` 30000, `ai_cover_detour_time` and `ai_cover_unknown_time` 120000 (a cover marked dangerous),
+  `ai_enemy_inertia_time_from_actor` 6000, `_to_somebody` 3000, `ai_search_inertia_time` 15000, `ai_aim_inertia_time` 500, `ai_aim_queue_inertia_time` 300, and `ai_reload_threshold` 0.5, the magazine share above which an NPC may detour (`ai_stalker_fire.cpp:683-692`).
 
 ## File and config layout
 
