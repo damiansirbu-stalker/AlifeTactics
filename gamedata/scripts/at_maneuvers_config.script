@@ -62,6 +62,17 @@ function get_catalog(fn, read_int)
             timeout          = read_int("maneuver_max_ms", 8000),
         },
         {
+            name             = "outrange",
+            toggle           = "maneuver_outrange",
+            check_need       = fn.check_outranged,
+            weapons          = nil,
+            find_destination = fn.find_outrange_lane,
+            update           = fn.apply_state,
+            fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.WALK,
+            ends_on          = "arrival",
+            timeout          = read_int("maneuver_max_ms", 8000),
+        },
+        {
             name             = "pickoff",
             toggle           = "maneuver_pickoff",
             need_recheck     = false,

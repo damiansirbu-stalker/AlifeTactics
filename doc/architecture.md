@@ -192,7 +192,7 @@ Stops: a zombied stalker takes part in nothing. `is_participant` is the universa
 
 ```
 is_participant(npc)              community ~= zombied
-build_repertoire(npc)            one roll per action (counterflank, reload_cover, flee, retreat, kite, pickoff, push, pull, liquidate)
+build_repertoire(npc)            one roll per action (counterflank, reload_cover, flee, retreat, kite, outrange, pickoff, push, pull, liquidate)
                                  against [<action>] for his faction, else default, else 1.0
 check_personality(npc, action)   the per-call roll, for the Conduct trait only
 check_intelligence(npc)          one roll against min((int_base + int_rank_pct * rank index) / 100, [caps] intelligence)
@@ -308,9 +308,17 @@ reload_cover  reloading, a watcher has him in sight           nearest hiding cov
 flee          hurt, a threat in reach, the last man,          a far friendly base, away from       STOW; RUN      arrival or the cap
               not under fire; on its 1 - Intelligence check   the threat
 retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
-kite          a threat inside his weapon minimum              a clear lane back                    FIRE; WALK     arrival or the cap
-pickoff       stalled past the enemy's effective range        holds                                single; STILL  the cap or premise broken
+kite          a threat too_close: inside his weapon minimum   a clear lane back past his minimum   FIRE; WALK     arrival or the cap
+outrange      the enemy outranged him: inside the enemy's     a clear lane back to his optimal,    FIRE; WALK     arrival or the cap
+              effective, whose reach x 1.2 stays short of     only while the enemy closes slower
+              his optimal                                     than his backward walk
+pickoff       stalled, and he outranges the enemy             holds                                single; STILL  the cap, or back in the enemy's reach
 ```
+
+The three range rows read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two rows answer the same need.
+- Kite and outrange share `_find_back_lane`. It takes only a lane his backward walk covers within the cap, `danger_stand_walk_backward` of his movement section times `maneuver_max_ms`,
+  since a lane cut short leaves the need standing. Each row refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
+- Outrange reads the enemy's closing speed from `_update_closing_speed`: his step between two selections along the line from where he stood to the stalker, so a sideways step reads 0. Only the selection samples it.
 
 One maneuver end to end, `reload_cover`:
 
@@ -363,11 +371,13 @@ Stops: a seized stalker reaches neither callback.
 npc_on_combat_set_body_state -> _on_combat_body_state (at_conduct.script)
   hold_position only; rifles and snipers, experienced and up, the discipline roll; stand at close range
   the decision held for decide_ms: crouch when the crouch-eye shot ray is clear (xcombat.has_shot_obstacle), else stand
-npc_on_get_min/max_combat_dist (xcombat.on_get_min/max_combat_dist) -> the engine's band, scaled behind the discipline roll
-  SMG maximum lowered, sniper minimum raised by rank; the Push cap and the Pull band apply here as overlays
+npc_on_get_min/max_combat_dist (xcombat.on_get_min/max_combat_dist) -> the engine's band answered from xcombat.WEAPON_RANGES
+  maximum: his weapon's effective for every armed stalker; minimum: its optimal for a disciplined one, dropped while his Push band is open
+  neither ever under the engine's value; then the Push cap and the Pull band apply as overlays
 ```
 
-- A handler scales the base the engine hands it and keeps its weapon-type meaning.
+- The engine refuses a cover past the maximum only when it is farther than he stands, so a 20 m maximum pulled every pick inward. The effective maximum ends that.
+- The minimum refuses only covers closer than he stands, so the disciplined hold their distance and the rest may close in.
 - The posture decision is held because the engine asks several times a second and the crouch line flips.
 
 ### Behaviors
@@ -381,9 +391,11 @@ at_core loop -> at_behaviors.update_npc per record
 Push (_update_push_npc): in the gate radius, a human target, push in the repertoire, the press cooldown spent, a participant
   cause: is_enemy_vulnerable (push_reload) or the target weak with hysteresis (push_finisher)
   check the compose bucket -> Intelligence (a miss stamps the press cooldown) -> writes -> the first write spends the start
-  FIRE: the queue raised by range band; BAND: a closer cover maximum on an advantage (bleeding, back turned, himself healthy); capped at push_window_max_ms
+  FIRE: the queue raised inside his weapon's optimal, the cadence inside its effective; BAND: a closer cover maximum, never under his weapon minimum,
+  on an advantage (bleeding, back turned, himself healthy); capped at push_window_max_ms
 Pull (_try_open_pull, _update_pull_npc): pull in the repertoire, reloading or hurt after a recent hit, the target strong
   check the compose bucket -> Intelligence (a miss stamps the pull cooldown) -> spend the start -> at_conduct.set_pull_band, held a minimum window
+  the raised minimum is the distance x pull_band_k between his weapon's optimal and effective, the maximum open to the effective
 ```
 
 - Pull outranks Push. The Conduct handlers apply the pull overlay after the push cap.
@@ -766,7 +778,7 @@ the monster hook set (xmonster)            Mutants                        probed
 
 ## Cross-cutting
 
-- Compatibility floor: `_at_init.script` asserts xlibs 1.10.0 or later and the modded exes, demonized 20250908 or later or AOEngine, at boot. `_at_manifest.script` holds the identity.
+- Compatibility floor: `_at_init.script` asserts xlibs 1.10.2 or later and the modded exes, demonized 20250908 or later or AOEngine, at boot. `_at_manifest.script` holds the identity.
 - Composition: Danger, Healing, Jamming and Maneuvers patch whichever vanilla script wins the slot, and the combat brain the takeover borrows from may be vanilla or an overhaul.
 - grok_bo: `at_compat.script` is a Decorator over grok_bo's `npc_on_before_hit`. grok_bo applies player-to-NPC damage itself and drops DAMAGE_RESIST.
   The wrapper heals back the resisted fraction of the health grok_bo removed. It installs at `actor_on_first_update` and is inert without grok_bo.
@@ -799,7 +811,7 @@ Each config file and its sections, under `configs/alifetactics/`:
 
 ```
 at_faction_config.ltx       [caps] the Intelligence cap
-                            [counterflank] [reload_cover] [flee] [retreat] [kite] [pickoff] [push] [pull] [liquidate]: one chance per faction for each action
+                            [counterflank] [reload_cover] [flee] [retreat] [kite] [outrange] [pickoff] [push] [pull] [liquidate]: one chance per faction for each action
                             [conduct] the Conduct discipline chance per faction
 at_maneuvers_config.ltx     [at_maneuvers] the maneuver timers, guards and catalog values
                             [at_core] the start budget

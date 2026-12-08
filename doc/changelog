@@ -7,6 +7,15 @@
   Combat
     Maneuvers
       - Added Emission override. During an emission or a psi storm no maneuver starts and the one in progress ends. A separate toggle, default on.
+      - Added Outrange. A stalker whose enemy carries a weapon that wins up close, such as a shotgun, backs away firing until he is out of its reach, when the enemy closes slower than he can back away.
+      - Changed Kite to back away to his weapon's own minimum range. The fixed kite distances are gone.
+      - Changed Kite and Outrange to take only a lane he can walk in time, and never one that brings another enemy too close.
+    Conduct
+      - Changed Weapon spacing. Every armed stalker may now take cover as far back as his weapon still hits, so he no longer creeps toward the enemy with each cover change.
+        A disciplined stalker also keeps his weapon's best distance. The submachine gun and sniper settings are gone, replaced by each weapon's own ranges.
+    Behaviors
+      - Changed the Push to press by the attacker's weapon: hard inside its best distance, faster bursts out to its effective range.
+      - Changed the Pull to fall back to between the stalker's best distance and his weapon's effective range.
   Perception
     Sound
       - Fixed Movement noise and Handling noise alerting a stalker who is set to leave you alone, as in a peace zone or after a bribe.

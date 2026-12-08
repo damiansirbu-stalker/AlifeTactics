@@ -16,19 +16,16 @@ local PUSH_CAUSE_WEAK = "weak"
 local PUSH_STOP_CAP = "cap"
 
 local HIT_FIGHT_MS
-local PUSH_CLOSE_M, PUSH_FAR_M, PUSH_SIZE_K, PUSH_INTERVAL_K, PUSH_PRESS_COOLDOWN_MS
-local PUSH_WEAK_FRAC, PUSH_SELF_FRAC, PUSH_BAND_K, PUSH_BAND_FLOOR_M, PUSH_BACK_DEG, PUSH_WINDOW_MAX_MS
-local PULL_WEAK_FRAC, PULL_STRONG_FRAC, PULL_BAND_K, PULL_BAND_CAP_M, PULL_BAND_DEPTH_M, PULL_COOLDOWN_MS
-local PULL_HOLD_MIN_MS, PULL_BAND_FLOOR_M
+local PUSH_SIZE_K, PUSH_INTERVAL_K, PUSH_PRESS_COOLDOWN_MS
+local PUSH_WEAK_FRAC, PUSH_SELF_FRAC, PUSH_BAND_K, PUSH_BACK_DEG, PUSH_WINDOW_MAX_MS
+local PULL_WEAK_FRAC, PULL_STRONG_FRAC, PULL_BAND_K, PULL_COOLDOWN_MS
+local PULL_HOLD_MIN_MS
 
 local function _load_config()
     local ini = ini_file(LTX_PATH)
     local function read_int(k, d) local v = ini:r_float_ex(LTX_SECTION, k) return v and math_floor(v) or d end
     local function read_float(k, d) return ini:r_float_ex(LTX_SECTION, k) or d end
     HIT_FIGHT_MS       = read_int("hit_fight_ms",       5000)
-    PUSH_CLOSE_M       = read_int("push_close_m",       15)
-    PUSH_FAR_M         = read_int("push_far_m",         45)
-    PUSH_BAND_FLOOR_M  = read_int("push_band_floor_m",  8)
     PUSH_BACK_DEG      = read_int("push_back_deg",      135)
     PUSH_WINDOW_MAX_MS = read_int("push_window_max_ms", 8000)
     PUSH_PRESS_COOLDOWN_MS = read_int("push_press_cooldown_ms", 15000)
@@ -40,11 +37,13 @@ local function _load_config()
     PULL_WEAK_FRAC     = read_float("pull_weak_frac",   0.35)
     PULL_STRONG_FRAC   = read_float("pull_strong_frac", 0.5)
     PULL_BAND_K        = read_float("pull_band_k",      1.2)
-    PULL_BAND_CAP_M    = read_int("pull_band_cap_m",    45)
-    PULL_BAND_DEPTH_M  = read_int("pull_band_depth_m",  12)
     PULL_COOLDOWN_MS   = read_int("pull_cooldown_ms",   15000)
     PULL_HOLD_MIN_MS   = read_int("pull_hold_min_ms",   8000)
-    PULL_BAND_FLOOR_M  = read_int("pull_band_floor_m",  8)
+end
+
+-- His weapon's distances (xcombat.WEAPON_RANGES); an unarmed stalker reads the rifle's.
+local function _get_own_range(npc)
+    return xcombat.get_weapon_range(xcombat.get_weapon_kind(npc))
 end
 
 local function _get_actor()
@@ -111,9 +110,9 @@ local function _get_push_advantage(cause, npc, target)
     return nil
 end
 
-local function _write_push_band(state, advantage, dist, cause)
+local function _write_push_band(state, advantage, dist, cause, range)
     local band = dist * PUSH_BAND_K
-    if band < PUSH_BAND_FLOOR_M then band = PUSH_BAND_FLOOR_M end
+    if band < range.min then band = range.min end
     at_conduct.set_push_max(state.id, band)
     state.push_band = band
     state.push_advantage = advantage
@@ -124,9 +123,10 @@ local function _write_push_band(state, advantage, dist, cause)
     end
 end
 
-local function _get_fire_band(dist)
-    if dist <= PUSH_CLOSE_M then return "close" end
-    if dist <= PUSH_FAR_M then return "far" end
+-- Where pressing pays is his weapon's question: hard inside its optimal, the cadence inside its effective, nothing past.
+local function _get_fire_band(dist, range)
+    if dist <= range.optimal then return "close" end
+    if dist <= range.effective then return "far" end
     return nil
 end
 
@@ -145,12 +145,13 @@ end
 
 local function _apply_push_writes(npc, state, target, cause)
     local dist = npc:position():distance_to(target:position())
-    local want_fire = _get_fire_band(dist)
+    local range = _get_own_range(npc)
+    local want_fire = _get_fire_band(dist, range)
     if want_fire ~= state.push_fire then _write_push_fire(npc, state, want_fire, dist, cause) end
     if not state.push_band and at_conduct.is_spacing_active()
         and xcombat.get_weapon_kind(npc) ~= "w_sniper" then
         local advantage = _get_push_advantage(cause, npc, target)
-        if advantage then _write_push_band(state, advantage, dist, cause) end
+        if advantage then _write_push_band(state, advantage, dist, cause, range) end
     end
 end
 
@@ -250,10 +251,11 @@ local function _try_open_pull(npc, state, tg)
     end
     at_core.add_start(_get_bucket(state))
     local dist = npc:position():distance_to(target:position())
+    local range = _get_own_range(npc)
     local min_m = dist * PULL_BAND_K
-    if min_m < PULL_BAND_FLOOR_M then min_m = PULL_BAND_FLOOR_M end
-    if min_m > PULL_BAND_CAP_M then min_m = PULL_BAND_CAP_M end
-    at_conduct.set_pull_band(state.id, min_m, min_m + PULL_BAND_DEPTH_M)
+    if min_m < range.optimal then min_m = range.optimal end
+    if min_m > range.effective then min_m = range.effective end
+    at_conduct.set_pull_band(state.id, min_m, range.effective)
     state.pull = cause
     state.pull_at = tg
     state.pull_dist = dist

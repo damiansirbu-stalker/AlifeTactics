@@ -126,6 +126,7 @@ Each move answers one real problem, and it ends when the problem does.
 - Counterflank: when you reach contact range during a fight with someone far off, the stalker turns on you.
 - Reload Cover: a stalker who reloads in a watcher's sight runs to the nearest cover that hides him and reloads on the way.
 - Kite: when an enemy gets inside the minimum range of the weapon, the stalker backs out down a clear lane, still firing.
+- Outrange: when the enemy's weapon wins up close, the stalker walks back out of its reach, still firing, if the enemy is not closing faster than he can back away.
 - Retreat: a hurt stalker on an exposed spot gives ground to the best cover behind him.
 - Pickoff: a stalker who outranges his enemy in a standoff plants and takes aimed single shots.
 - Flee: the last man of a broken squad routs to a friendly base, as long as his faction routs at all.

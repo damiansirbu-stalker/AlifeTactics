@@ -3,7 +3,7 @@
 local IsStalker, time_global, tostring, pairs = IsStalker, time_global, tostring, pairs
 local math_floor, math_random, RegisterScriptCallback, AC_ID = math.floor, math.random, RegisterScriptCallback, AC_ID
 local string_match, string_find, tonumber = string.match, string.find, tonumber
-local math_sqrt, vector, table_concat = math.sqrt, vector, table.concat
+local math_sqrt, vector, table_concat, ini_sys = math.sqrt, vector, table.concat, ini_sys
 
 local cfg = at_mcm.cfg
 local show, flag = at_debug.show, at_debug.format_flag
@@ -14,19 +14,22 @@ local LTX_SECTION = "at_maneuvers"
 local MANEUVER_CAP_MS = 8000
 local HOLD_WINDOW_MS = 2000
 local QUEUE_KINDS = { "w_pistol", "w_shotgun", "w_rifle", "w_smg", "w_sniper" }
-local KITE_KINDS = { "w_melee", "w_shotgun", "w_pistol", "w_smg", "w_rifle", "w_sniper", "w_explosive" }
 local REPEAT_MOVE_M   = 2
 local REPEAT_MOVE_SQR = REPEAT_MOVE_M * REPEAT_MOVE_M
 local INVALID_LEVEL_VERTEX_ID = 4294967295
 local STAGE_PICKED = "picked"
-local MANEUVER_PICKOFF, RANGE_TOO_CLOSE, ENDS_ON_ARRIVAL = "pickoff", "too_close", "arrival"
+local MANEUVER_PICKOFF, ENDS_ON_ARRIVAL = "pickoff", "arrival"
+local RANGE_TOO_CLOSE, RANGE_OUTRANGED, RANGE_OUTRANGING = "too_close", "outranged", "outranging"
+local KITE_REFUSED     = { [RANGE_TOO_CLOSE] = true }
+local OUTRANGE_REFUSED = { [RANGE_TOO_CLOSE] = true, [RANGE_OUTRANGED] = true }
+local BACKPEDAL_KEY = "danger_stand_walk_backward"
 
-local BEGIN_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS
+local BEGIN_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS
 local HURT_FRAC, STALL_MS, STALL_MOVE_SQR, STALL_CLOSE_M
-local KITE_ARC_DEG, KITE_SPREAD_DEG, KITE_DISTANCE_M
+local KITE_ARC_DEG, KITE_SPREAD_DEG, KITE_CLEAR_M, LANE_MAX_S
 local FLEE_MIN_DIST_M, FLEE_BASE_MIN_DIST_M, UNDER_FIRE_MS
 local RETREAT_COVER_NEAR_M, RETREAT_COVER_FAR_M, RETREAT_COVER_MAX_M, RETREAT_LANE_M, RELOAD_COVER_NEAR_M, RELOAD_COVER_FAR_M
-local COUNTERFLANK_ACTOR_DIST_SQR, PICKOFF_TARGETED_DEG, PICKOFF_ENTER_FACTOR
+local COUNTERFLANK_ACTOR_DIST_SQR, PICKOFF_TARGETED_DEG
 local REPEAT_LIMIT, RELOAD_STALE_MS, RELOAD_COVER_CONE_DEG, CANDIDATES
 local WINDOW_LIMIT, WINDOW_LIMIT_SEC
 
@@ -35,6 +38,8 @@ local _queue_band_by_kind = {}
 local _window_limit_by_row = {}
 -- The shared catalog-order scratch the filter fills and the selection shuffles (the walk is synchronous, one NPC at a time).
 local _order = {}
+-- The backward walk speed per movement section, read once; false when the section has none.
+local _backpedal_by_section = {}
 local _pickoff_band
 local _orig_get_queue_params
 local BEGIN_CHECK, UPDATE_CHECK, END_CHECK
@@ -89,43 +94,6 @@ local function _can_seize(npc)
     return true
 end
 
-local function _trace_kite(state, memo, dist, vid, result)
-    if not at_debug.is_on() then return end
-    local np = memo.npc_pos
-    local ep = memo.staged_pos or memo.enemy_pos
-    local vp = vid and level.vertex_position(vid)
-    local lane_m       = vp and math_sqrt(xmath.get_flat_dist(vp, np)) or -1
-    local dest_enemy_m = vp and math_sqrt(xmath.get_flat_dist(vp, ep)) or -1
-    at_debug.debug("[CMB] can_kite id=%s name=%s dist=%.1f min_m=%.1f back_m=%.1f dest_enemy_m=%.2f lane_m=%.2f lane=%s result=%s",
-        show(state.id), show(state.name), dist or -1, xcombat.get_weapon_range(memo.kind).min,
-        KITE_DISTANCE_M[memo.kind] or KITE_DISTANCE_M.w_rifle, dest_enemy_m, lane_m,
-        show(vid or "none"), result)
-end
-
-local function _find_kite_lane(npc, _enemy, state, _tg, memo)
-    local np = memo.npc_pos
-    local ep = memo.staged_pos or memo.enemy_pos
-    local dist = memo.staged_dist or state.dist
-    local dir
-    if dist > 0 then
-        dir = vector():set((np.x - ep.x) / dist, 0, (np.z - ep.z) / dist)
-    else
-        local fwd = xcombat.get_facing(npc)
-        dir = vector():set(-fwd.x, 0, -fwd.z)
-    end
-    local back_m = KITE_DISTANCE_M[memo.kind] or KITE_DISTANCE_M.w_rifle
-    local vid = xcombat.find_free_lane(npc, dir, back_m, KITE_ARC_DEG, KITE_SPREAD_DEG)
-    local min_m        = xcombat.get_weapon_range(memo.kind).min
-    local vp           = vid and level.vertex_position(vid)
-    local dest_enemy_m = vp and math_sqrt(xmath.get_flat_dist(vp, ep)) or -1
-    if vid and dest_enemy_m <= min_m then
-        _trace_kite(state, memo, dist, vid, "short")
-        return nil
-    end
-    _trace_kite(state, memo, dist, vid, vid and "taken" or "no_lane")
-    return vid
-end
-
 local function _is_under_fire(npc, enemy, state, tg)
     return at_core.has_recent_hit(state, tg, UNDER_FIRE_MS)
         or xcombat.is_under_fire(npc, enemy, tg, UNDER_FIRE_MS)
@@ -152,6 +120,87 @@ local function _get_threats(npc, state, memo)
     add(AC_ID)
     memo.threats = list
     return list
+end
+
+-- His backward walk speed in m/s from his movement section, the value xray walks him at (stalker_velocity_collection.cpp:37); nil when absent.
+local function _get_backpedal_speed(npc)
+    local section = npc:section()
+    local speed = _backpedal_by_section[section]
+    if speed == nil then
+        local speeds = ini_sys:r_string_ex(section, "movement_speeds")
+        speed = speeds and ini_sys:r_float_ex(speeds, BACKPEDAL_KEY) or false
+        _backpedal_by_section[section] = speed
+    end
+    return speed or nil
+end
+
+-- The first threat whose range state at the lane end is one the row refuses, so a row never walks him back into its own need; nil when none.
+-- Kite refuses only too_close: ending outranged by a shotgunner it backed away from is progress, and outrange takes it from there.
+local function _find_lane_threat(npc, state, memo, vp, refused)
+    local threats = _get_threats(npc, state, memo)
+    for i = 1, #threats do
+        local member = threats[i]
+        local dist = math_sqrt(xmath.get_flat_dist(vp, member:position()))
+        local range = xcombat.compute_range_state(memo.kind, xcombat.get_weapon_kind(member), dist)
+        if range and refused[range] then return member end
+    end
+    return nil
+end
+
+-- One line per lane decision; result names the refusal, a refusing threat as threat=<id>.
+local function _trace_back_lane(state, memo, row_name, goal_m, vp, result)
+    if not at_debug.is_on() then return end
+    at_debug.debug("[CMB] can_%s id=%s name=%s dist=%.1f goal_m=%.1f dest_enemy_m=%.1f result=%s",
+        row_name, show(state.id), show(state.name), memo.staged_dist, goal_m,
+        vp and math_sqrt(xmath.get_flat_dist(vp, memo.staged_pos)) or -1, result)
+end
+
+-- A clear lane walking back from the staged threat until he stands goal_m from it, or nil.
+-- Refused when his backward walk cannot cover it within the row's cap, since a lane cut short leaves the need standing (architecture.md, Rules and invariants).
+local function _find_back_lane(npc, state, memo, goal_m, row_name, refused)
+    local ep, dist = memo.staged_pos, memo.staged_dist
+    local speed = _get_backpedal_speed(npc)
+    local back_m = goal_m - dist
+    if not speed or back_m > speed * LANE_MAX_S then
+        _trace_back_lane(state, memo, row_name, goal_m, nil, speed and "far" or "no_speed")
+        return nil
+    end
+    local np = memo.npc_pos
+    local dir
+    if dist > 0 then
+        dir = vector():set((np.x - ep.x) / dist, 0, (np.z - ep.z) / dist)
+    else
+        local fwd = xcombat.get_facing(npc)
+        dir = vector():set(-fwd.x, 0, -fwd.z)
+    end
+    local vid = xcombat.find_free_lane(npc, dir, back_m, KITE_ARC_DEG, KITE_SPREAD_DEG)
+    if not vid then
+        _trace_back_lane(state, memo, row_name, goal_m, nil, "no_lane")
+        return nil
+    end
+    local vp = level.vertex_position(vid)
+    local threat = _find_lane_threat(npc, state, memo, vp, refused)
+    _trace_back_lane(state, memo, row_name, goal_m, vp, threat and ("threat=" .. threat:id()) or "taken")
+    if threat then return nil end
+    return vid
+end
+
+local function _find_kite_lane(npc, _enemy, state, _tg, memo)
+    local goal_m = xcombat.get_weapon_range(memo.kind).min + KITE_CLEAR_M
+    return _find_back_lane(npc, state, memo, goal_m, "kite", KITE_REFUSED)
+end
+
+-- Outrange starts only while the enemy closes slower than he can walk back; a charger reaches his minimum and kite takes him.
+local function _find_outrange_lane(npc, _enemy, state, _tg, memo)
+    local closing = memo.closing_mps
+    local speed = _get_backpedal_speed(npc)
+    if not (closing and speed and closing < speed) then
+        if at_debug.is_on() then at_debug.debug("[CMB] can_outrange id=%s name=%s dist=%.1f closing=%s result=closing",
+            show(state.id), show(state.name), state.dist, show(closing)) end
+        return nil
+    end
+    local goal_m = xcombat.get_weapon_range(memo.kind).optimal
+    return _find_back_lane(npc, state, memo, goal_m, "outrange", OUTRANGE_REFUSED)
 end
 
 -- Closest threat-set member passing qualify(member, dist_m), with its distance; nil when none.
@@ -182,27 +231,19 @@ end
 
 local function _find_pickoff_spot(npc, enemy, state, tg, _memo)
     local blocked = _check_pickoff_block(npc, enemy, state, tg)
-    if blocked then
-        if at_debug.is_on() then at_debug.debug("[CMB] can_pickoff id=%s name=%s dist=%.1f enemy_max=unknown result=%s",
-            show(state.id), show(state.name), state.dist or -1, show(blocked)) end
-        return nil
-    end
-    local enemy_band = xcombat.get_weapon_range(xcombat.get_weapon_kind(enemy) or "w_rifle")
-    local planted = state.dist > enemy_band.max * PICKOFF_ENTER_FACTOR
-    if at_debug.is_on() then at_debug.debug("[CMB] can_pickoff id=%s name=%s dist=%.1f enemy_max=%s result=%s",
-        show(state.id), show(state.name), state.dist or -1, show(enemy_band.max), planted and "plant" or "in_effective_range") end
-    if not planted then return nil end
-    state.pickoff_exit_sqr = enemy_band.max * enemy_band.max
+    if at_debug.is_on() then at_debug.debug("[CMB] can_pickoff id=%s name=%s dist=%.1f result=%s",
+        show(state.id), show(state.name), state.dist or -1, blocked or "plant") end
+    if blocked then return nil end
     return npc:level_vertex_id()
 end
 
+-- The hold ends inside his effective, not at the 1.2 reach it started past, so the dead band holds it steady.
 local function _check_end_pickoff(npc, enemy, state, tg)
     local blocked = _check_pickoff_block(npc, enemy, state, tg)
     if blocked then return blocked end
-    if state.pickoff_exit_sqr and enemy
-        and xmath.get_flat_dist(npc:position(), enemy:position()) < state.pickoff_exit_sqr then
-        return "in_effective_range"
-    end
+    if not enemy then return nil end
+    local dist = math_sqrt(xmath.get_flat_dist(npc:position(), enemy:position()))
+    if xcombat.get_range_band(dist, xcombat.get_weapon_kind(enemy)) ~= "out" then return "in_effective_range" end
     return nil
 end
 
@@ -369,11 +410,24 @@ local function _check_hurt_exposed(npc, _enemy, state, _tg, memo)
     return "hurt_exposed"
 end
 
-local function _check_stalled(npc, _enemy, state, tg, memo)
-    if not _compute_stalled(state, tg, memo.npc_pos, state.dist) then return nil end
+-- The range label of the committed enemy, the one state.dist measures; outrange and pickoff read it, kite reads the closest threat.
+local function _get_enemy_range(npc, enemy, state, memo)
     if memo.kind == nil then memo.kind = xcombat.get_weapon_kind(npc) or "w_rifle" end
-    local band = xcombat.get_weapon_range(memo.kind)
-    if state.dist < band.min or state.dist > band.max then return nil end
+    if memo.enemy_kind == nil then memo.enemy_kind = xcombat.get_weapon_kind(enemy) or "w_rifle" end
+    return xcombat.compute_range_state(memo.kind, memo.enemy_kind, state.dist)
+end
+
+-- Outrange's need: the enemy's weapon wins up close and he stands inside its reach; walking back past it clears it.
+local function _check_outranged(npc, enemy, state, _tg, memo)
+    if _get_enemy_range(npc, enemy, state, memo) ~= RANGE_OUTRANGED then return nil end
+    _set_staged_threat(memo, enemy, state.dist)
+    return "outranged"
+end
+
+-- Pickoff's need: a static fight against an enemy who cannot reach back.
+local function _check_stalled(npc, enemy, state, tg, memo)
+    if not _compute_stalled(state, tg, memo.npc_pos, state.dist) then return nil end
+    if _get_enemy_range(npc, enemy, state, memo) ~= RANGE_OUTRANGING then return nil end
     return "stalled"
 end
 
@@ -417,6 +471,7 @@ local function _reset_memo(state, npc, enemy)
     memo.faction, memo.kind, memo.enemy_kind, memo.hurt = nil, nil, nil, nil
     memo.actor_pos, memo.actor_enemy = nil, nil
     memo.threats, memo.staged, memo.staged_pos, memo.staged_dist = nil, nil, nil, nil
+    memo.closing_mps = nil
     memo.actor_fight = state.enemy_id == AC_ID
     memo.in_gate = at_core.is_in_gate(state)
     local np, ep = npc:position(), enemy:position()
@@ -424,6 +479,27 @@ local function _reset_memo(state, npc, enemy)
     local dx, dz = ep.x - np.x, ep.z - np.z
     state.dist = math_sqrt(dx * dx + dz * dz)
     return memo
+end
+
+-- The enemy's closing speed in m/s, his step since the last selection along the line from where he stood to me; the one writer of state.prev_enemy_*.
+-- Only the selection samples, so a debug end trace never shortens the interval; another enemy or a stale sample gives no speed and waits one check.
+local function _update_closing_speed(state, memo, tg)
+    local prev = state.prev_enemy_pos
+    local np, ep = memo.npc_pos, memo.enemy_pos
+    if prev and state.prev_enemy_id == state.enemy_id then
+        local dt = (tg - state.prev_enemy_at) / 1000
+        local lx, lz = np.x - prev.x, np.z - prev.z
+        local line = math_sqrt(lx * lx + lz * lz)
+        if dt > 0 and dt * 1000 <= SAMPLE_MAX_AGE_MS and line > 0 then
+            memo.closing_mps = ((ep.x - prev.x) * lx + (ep.z - prev.z) * lz) / line / dt
+        end
+    end
+    if not prev then
+        prev = vector()
+        state.prev_enemy_pos = prev
+    end
+    prev:set(ep)
+    state.prev_enemy_at, state.prev_enemy_id = tg, state.enemy_id
 end
 
 local function _check_row_need(row, npc, enemy, state, tg)
@@ -507,6 +583,7 @@ local function _select_maneuver(npc, enemy, state, tg)
     if not at_faction.is_participant(npc) then return nil end
     if #CATALOG == 0 then return nil end
     local memo = _reset_memo(state, npc, enemy)
+    _update_closing_speed(state, memo, tg)
     local tracing = at_debug.is_on()
     local int_chance = at_faction.get_intelligence(npc)
     local int_pass = at_core.check_chance(int_chance)
@@ -595,7 +672,6 @@ local function _stop_maneuver(state, tg, reason)
     state.maneuver_at = nil
     state.begin_at = nil
     state.stall_set = false
-    state.pickoff_exit_sqr = nil
     _release_cover(state)
 end
 
@@ -872,6 +948,7 @@ local function _load_config()
     UPDATE_PERIOD_MS    = read_int("update_period_ms",    200)
     END_PERIOD_MS       = read_int("end_period_ms",       200)
     HIT_FIGHT_MS        = read_int("hit_fight_ms",        5000)
+    SAMPLE_MAX_AGE_MS   = 2 * BEGIN_PERIOD_MS
     HURT_FRAC      = read_float("hurt_frac",     0.40)
     STALL_MS       = read_int("stall_ms",        4000)
     local move_m   = read_float("stall_move_m",  2)
@@ -879,6 +956,8 @@ local function _load_config()
     STALL_CLOSE_M  = read_float("stall_close_m", 2)
     KITE_ARC_DEG    = read_int("kite_arc_deg",    45)
     KITE_SPREAD_DEG = read_int("kite_spread_deg", 90)
+    KITE_CLEAR_M    = read_float("kite_clear_m",  2)
+    LANE_MAX_S      = read_int("maneuver_max_ms", 8000) / 1000
     RETREAT_COVER_NEAR_M = read_float("retreat_cover_near_m", 10)
     RETREAT_COVER_FAR_M  = read_float("retreat_cover_far_m",  30)
     RETREAT_COVER_MAX_M  = read_float("retreat_cover_max_m",  200)
@@ -891,18 +970,12 @@ local function _load_config()
     local counterflank_dist_m    = read_float("counterflank_actor_dist_m",  5)
     COUNTERFLANK_ACTOR_DIST_SQR  = counterflank_dist_m * counterflank_dist_m
     PICKOFF_TARGETED_DEG = read_float("pickoff_targeted_deg", 10)
-    PICKOFF_ENTER_FACTOR = read_float("pickoff_enter_factor", 1.2)
     RELOAD_COVER_CONE_DEG = read_float("reload_cover_cone_deg", 60)
     REPEAT_LIMIT        = read_int("repeat_limit", 3)
     WINDOW_LIMIT        = read_int("window_limit", 4)
     WINDOW_LIMIT_SEC    = read_int("window_limit_sec", 60)
     CANDIDATES          = read_int("candidates", 3)
     RELOAD_STALE_MS      = read_int("reload_stale_ms", 6000)
-    KITE_DISTANCE_M = { w_melee = 4, w_shotgun = 4, w_pistol = 5, w_smg = 6, w_rifle = 8, w_sniper = 15, w_explosive = 8 }
-    for i = 1, #KITE_KINDS do
-        local v = ini:r_float_ex(LTX_SECTION, "kite_distance_m_" .. KITE_KINDS[i])
-        if v then KITE_DISTANCE_M[KITE_KINDS[i]] = v end
-    end
     for i = 1, #QUEUE_KINDS do
         local kind = QUEUE_KINDS[i]
         local min_s, max_s, min_i, max_i = xcombat.get_fire_queue(kind, "medium")
@@ -924,12 +997,14 @@ local function _load_config()
         check_hurt             = _check_hurt,
         check_hurt_exposed     = _check_hurt_exposed,
         check_too_close        = _check_too_close,
+        check_outranged        = _check_outranged,
         check_stalled          = _check_stalled,
         find_counterflank_spot = _find_counterflank_spot,
         find_reload_cover      = _find_reload_cover,
         find_flee_base         = _find_flee_base,
         find_retreat_cover     = _find_retreat_cover,
         find_kite_lane         = _find_kite_lane,
+        find_outrange_lane     = _find_outrange_lane,
         find_pickoff_spot      = _find_pickoff_spot,
         check_end_reload_cover = _check_end_reload_cover,
         check_end_pickoff      = _check_end_pickoff,

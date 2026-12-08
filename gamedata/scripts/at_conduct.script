@@ -13,15 +13,9 @@ local LONG_KINDS
 local POSTURE_TIERS
 local DECIDE_MS
 local CONDUCT_FLOOR_M
-local SPACING_MAX_K
-local SPACING_SNIPER_MIN_K
 local SPACING_TTL_MS
 local SPACING_FLUSH_MS = 5000
 
-local SPACING_KINDS = { "w_pistol", "w_shotgun", "w_rifle", "w_smg", "w_sniper" }
-local W_SNIPER = "w_sniper"
-local SPACING_RANKS = { "novice", "trainee", "experienced", "professional",
-                        "veteran", "expert", "master", "legend" }
 local CRPOP_WINDOW_MS = 60000
 local CRPOP_GATES = { "asked", "op", "kind", "tier", "int", "enemy", "calm", "floor", "ray", "crouch" }
 
@@ -50,17 +44,6 @@ local function _load_config()
     LONG_KINDS      = read_set("posture_kinds", { w_rifle = true, w_sniper = true })
     POSTURE_TIERS   = read_set("posture_tiers", { experienced = true, professional = true,
                                                   veteran = true, expert = true, master = true, legend = true })
-    SPACING_MAX_K = { w_smg = 0.6 }
-    for i = 1, #SPACING_KINDS do
-        local v = ini:r_float_ex(LTX_SECTION, "spacing_max_k_" .. SPACING_KINDS[i])
-        if v then SPACING_MAX_K[SPACING_KINDS[i]] = v end
-    end
-    SPACING_SNIPER_MIN_K = { novice = 1.0, trainee = 1.0, experienced = 1.15, professional = 1.15,
-                             veteran = 1.3, expert = 1.3, master = 1.5, legend = 1.5 }
-    for i = 1, #SPACING_RANKS do
-        local v = ini:r_float_ex(LTX_SECTION, "spacing_sniper_min_k_" .. SPACING_RANKS[i])
-        if v then SPACING_SNIPER_MIN_K[SPACING_RANKS[i]] = v end
-    end
 end
 
 local _stationary_ops
@@ -196,21 +179,18 @@ local function _on_combat_body_state(npc, world_operator, _body_state, flags)
     flags.body_state = held.want
 end
 
---- The spacing disposition row (kind + tier scale factors), lazily derived and TTL-cached.
+--- The spacing row, his weapon's optimal and effective from xcombat.WEAPON_RANGES, lazily derived and TTL-cached; no distances when zombied or unarmed.
 local function _get_spacing_row(npc, id, tg)
     local row = _spacing[id]
     if row and (tg - row.at) < SPACING_TTL_MS then return row end
     local kind = not (xcreature.is_zombied(npc)) and xcombat.get_weapon_kind(npc) or nil
     if not kind then
-        row = { at = tg, skip = true }
+        row = { at = tg }
     else
-        local min_k = kind == W_SNIPER
-            and SPACING_SNIPER_MIN_K[at_faction.get_rank(npc).tier or ""] or nil
-        if min_k == 1.0 then min_k = nil end
-        row = { at = tg, min_k = min_k, max_k = SPACING_MAX_K[kind] }
-        if at_debug.is_on() and (row.min_k or row.max_k) then
-            at_debug.debug("[SPACING] band id=%d kind=%s min_k=%s max_k=%s",
-                id, kind, tostring(row.min_k), tostring(row.max_k))
+        local range = xcombat.get_weapon_range(kind)
+        row = { at = tg, optimal = range.optimal, effective = range.effective }
+        if at_debug.is_on() then
+            at_debug.debug("[SPACING] band id=%d kind=%s optimal=%s effective=%s", id, kind, range.optimal, range.effective)
         end
     end
     _spacing[id] = row
@@ -229,13 +209,15 @@ local function _log_spacing(us, tg)
     _spacing_counter.calls, _spacing_counter.us, _spacing_counter.last = 0, 0, tg
 end
 
+-- The minimum: a disciplined stalker holds no closer than his optimal, dropped while his Push band is open, since a cap under it would swap the pair.
 local function _on_min_dist(npc, base, flags)
     if not npc then return end
     local timer = xprofiler.new_if(at_debug.is_on()):start()
     local tg = time_global()
     local id = npc:id()
-    local row = cfg.conduct_spacing and _is_disciplined(npc, id) and _get_spacing_row(npc, id, tg) or nil
-    local raised = (row and row.min_k) and base * row.min_k or base
+    local row = cfg.conduct_spacing and _get_spacing_row(npc, id, tg) or nil
+    local raised = base
+    if row and row.optimal and row.optimal > base and not _push_max[id] and _is_disciplined(npc, id) then raised = row.optimal end
     local pull = _pull[id]
     if pull and pull.min > raised then raised = pull.min end
     if raised ~= base then
@@ -246,13 +228,14 @@ local function _on_min_dist(npc, base, flags)
     if at_debug.is_on() then _log_spacing(timer:get_us(), tg) end
 end
 
+-- The maximum: every armed stalker may take cover out to his effective, so the engine's 20 m cap no longer pulls each pick inward.
 local function _on_max_dist(npc, base, flags)
     if not npc then return end
     local timer = xprofiler.new_if(at_debug.is_on()):start()
     local tg = time_global()
     local id = npc:id()
-    local row = cfg.conduct_spacing and _is_disciplined(npc, id) and _get_spacing_row(npc, id, tg) or nil
-    local capped = (row and row.max_k) and base * row.max_k or base
+    local row = cfg.conduct_spacing and _get_spacing_row(npc, id, tg) or nil
+    local capped = (row and row.effective and row.effective > base) and row.effective or base
     local push_cap = _push_max[id]
     if push_cap and push_cap < capped then capped = push_cap end
     local pull = _pull[id]

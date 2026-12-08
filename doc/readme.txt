@@ -1,4 +1,4 @@
-Version: 1.3.1-snapshot (xlibs 1.10.1, demonized latest)
+Version: 1.3.1-snapshot (xlibs 1.10.2, demonized latest)
 Changelog: https://github.com/damiansirbu-stalker/AlifeTactics/blob/main/doc/changelog
 Health: https://damiansirbu-stalker.github.io/AlifeTactics/health/
 JitProfiler: https://damiansirbu-stalker.github.io/AlifeTactics/jitprofiler/
@@ -85,6 +85,7 @@ However many stalkers fight you, only a few of them make a move on you at once.
   Flee: the last man of a beaten squad may sling his weapon and run for a distant friendly base, once the shooting pauses and you are not right on top of him.
   Retreat: hurt and exposed, he falls back to cover still firing.
   Kite: an enemy inside his gun's minimum range makes him back off down a clear lane, still firing.
+  Outrange: an enemy whose weapon wins up close, like a shotgun, makes him back away firing until he is out of its reach, as long as the enemy closes slower than he can back off.
   Pickoff: outranging an enemy who isn't pressing him, he plants and picks him off with single shots, and he breaks off the moment you aim at him or close in.
   Emission Override: during an emission or a psi storm no maneuver starts and the one in progress ends, so stalkers stay in shelter.
 
@@ -96,7 +97,7 @@ Commitment holds a stalker to a plan that works, where vanilla drops it at the s
 Conduct:
 Conduct improves choices the engine already makes, with no takeover. Military factions mostly keep its discipline, and bandits and other scavengers mostly don't.
   Cover posture: a trained rifleman crouches for a clear shot and stands to fire over a low wall.
-  Weapon spacing: an SMG gunner takes closer cover, and a skilled sniper keeps his distance.
+  Weapon spacing: every stalker may take cover as far back as his weapon still hits, so he stops creeping toward the enemy, and a disciplined one keeps his weapon's best distance.
 
 Behaviors:
 Push and Pull read who is caught weak in a fight, you or another stalker.
