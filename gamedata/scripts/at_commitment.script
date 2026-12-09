@@ -9,7 +9,9 @@ local cfg = at_mcm.cfg
 local LTX_PATH    = "alifetactics\\at_commitment_config.ltx"
 local LTX_SECTION = "at_commitment"
 
-local VULNERABLE_EXTEND_MS
+local VULNERABLE_EXTEND_MS, SUDDEN_ATTACK_MAX_M, SUDDEN_ATTACK_OPENING_MS
+local SUDDEN_ATTACK_OP = stalker_ids.action_sudden_attack
+local SUDDEN_ATTACK_GAP_MS = 1000
 local RECENT_HOLD_MS = 4000
 local DECLINE_LOG_MS = 1000
 local CENSUS_LOG_MS = 1000
@@ -18,6 +20,7 @@ local FROM_DEATH_CALLBACK = "from_death_callback"
 
 local _hold_cap_ms = 6000
 local _veto_active = false
+local _sudden_attack_active = false
 local _attack_ops, _cover_ops
 local _op_names
 local _hold = {}
@@ -27,11 +30,14 @@ local _cur_op = {}
 local _cover_hold = {}
 local _census_at = {}
 local _hit_at = {}
+local _sudden_attack = {}
 
 local function _load_config()
     local ini = ini_file(LTX_PATH)
     local function read_int(k, d) local v = ini:r_float_ex(LTX_SECTION, k) return v and math_floor(v) or d end
     VULNERABLE_EXTEND_MS = read_int("vulnerable_extend_ms", 4000)
+    SUDDEN_ATTACK_MAX_M = ini:r_float_ex(LTX_SECTION, "sudden_attack_max_m") or 15
+    SUDDEN_ATTACK_OPENING_MS = read_int("sudden_attack_opening_ms", 1200)
 end
 
 local function _resolve_ops()
@@ -229,7 +235,40 @@ local function _on_action_changed(npc, prev_op, new_op)
         xcombat.can_see(npc, enemy) and "yes" or "no", npc:position():distance_to(enemy:position()))
 end
 
+--- The reason this sudden attack is refused, nil when it opens the fight from close by: late, the fight with this enemy is already on, or far.
+local function _check_sudden_attack_block(npc, record, enemy, tg)
+    local since = record.best_enemy_since
+    local is_current = record.best_enemy_id == enemy:id() and (tg - (record.best_enemy_at or 0)) <= SUDDEN_ATTACK_OPENING_MS
+    if is_current and since and (tg - since) >= SUDDEN_ATTACK_OPENING_MS then return "late" end
+    if npc:position():distance_to(xcombat.get_track_pos(npc, enemy, false)) > SUDDEN_ATTACK_MAX_M then return "far" end
+    return nil
+end
+
+--- Decide once per sudden attack, on its first body-state ask, and stop the one that is late or far; asks closer than the gap belong to the same one.
+local function _on_combat_body_state(npc, world_operator)
+    if world_operator ~= SUDDEN_ATTACK_OP then return end
+    if not (cfg.commitment_enabled and cfg.commitment_sudden_attack) then return end
+    local id, tg = npc:id(), time_global()
+    local last = _sudden_attack[id]
+    if last and (tg - last.at) < SUDDEN_ATTACK_GAP_MS then
+        last.at = tg
+        if last.reason then xcombat.stop_sudden_attack(npc) end
+        return
+    end
+    if not at_faction.is_participant(npc) then return end
+    local record = at_core.get_combat_record(id)
+    local enemy = record and xcombat.get_best_enemy(npc)
+    if not enemy then return end
+    local reason = _check_sudden_attack_block(npc, record, enemy, tg)
+    _sudden_attack[id] = { at = tg, reason = reason }
+    if reason then xcombat.stop_sudden_attack(npc) end
+    if not at_debug.is_on() then return end
+    at_debug.debug("[CMT] sudden_attack id=%d name=%s verdict=%s dist=%.0f enemy=%d", id, npc:name(), reason or "opening",
+        npc:position():distance_to(xcombat.get_track_pos(npc, enemy, false)), enemy:id())
+end
+
 local function _clear_npc(id)
+    _sudden_attack[id] = nil
     _hold[id] = nil
     _last[id] = nil
     _decline_at[id] = nil
@@ -317,10 +356,11 @@ end
 
 local function _on_first_update()
     _hold, _last, _decline_at, _census_at, _hit_at, _cur_op, _cover_hold = {}, {}, {}, {}, {}, {}, {}
+    _sudden_attack = {}
     _update_config()
-    at_debug.info("Commitment initialized (enabled=%s, veto=%s, hold_cap=%dms)",
+    at_debug.info("Commitment initialized (enabled=%s, veto=%s, sudden_attack=%s, hold_cap=%dms)",
         cfg.commitment_enabled and "true" or "false",
-        _veto_active and "active" or "INACTIVE", _hold_cap_ms)
+        _veto_active and "active" or "INACTIVE", _sudden_attack_active and "active" or "INACTIVE", _hold_cap_ms)
 end
 
 --- True while the cover pin holds this NPC; second return true while the pin is deferred by target vulnerability.
@@ -353,6 +393,10 @@ function on_game_start()
     RegisterScriptCallback("actor_on_first_update",          _on_first_update)
     RegisterScriptCallback("on_option_change",               _update_config)
     RegisterScriptCallback("mcm_option_restore_default",     _update_config)
+    _sudden_attack_active = xcombat.on_combat_body_state(_on_combat_body_state)
+    if not _sudden_attack_active then
+        at_debug.info("Commitment sudden attack limit INACTIVE: exe lacks the combat body-state ask; toggle inert")
+    end
     _veto_active = xcombat.on_action_switch(_on_action_switch)
     if not _veto_active then
         at_debug.info("Commitment INACTIVE: exe lacks the action-switch veto (PR #595); toggle inert")

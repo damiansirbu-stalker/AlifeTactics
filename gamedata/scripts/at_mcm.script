@@ -42,6 +42,7 @@ local defaults = {
     commitment_enabled = true,
     commitment_cover_pin = true,
     commitment_liquidate = true,
+    commitment_sudden_attack = true,
     commitment_hold_s  = 6,
     combat_enabled = true,
     combat_ignore_companions = true,
@@ -220,6 +221,7 @@ local _key_to_tab = {
     commitment_enabled = "combat/commitment",
     commitment_cover_pin = "combat/commitment",
     commitment_liquidate = "combat/commitment",
+    commitment_sudden_attack = "combat/commitment",
     commitment_hold_s  = "combat/commitment",
     combat_enabled = "combat/maneuvers",
     combat_ignore_companions = "combat/maneuvers",
@@ -500,6 +502,7 @@ function on_mcm_load()
                             { id = "commitment_enabled", type = "check", val = 1, def = true, hint = "at_commitment_commitment_enabled" },
                             { id = "commitment_cover_pin", type = "check", val = 1, def = true, hint = "at_commitment_commitment_cover_pin" },
                             { id = "commitment_liquidate", type = "check", val = 1, def = true, hint = "at_commitment_commitment_liquidate" },
+                            { id = "commitment_sudden_attack", type = "check", val = 1, def = true, hint = "at_commitment_commitment_sudden_attack" },
 
                             { id = "div_hold", type = "line" },
                             { id = "hdr_hold", type = "desc", text = "ui_mcm_at_hdr_commitment_hold", clr = {255, 200, 200, 200} },

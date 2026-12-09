@@ -93,6 +93,7 @@ Commitment:
 Commitment holds a stalker to a plan that works, where vanilla drops it at the smallest change, a teammate crossing his line or a better cover spot a step away.
   Cover pinning: with a clear shot he keeps his cover and stops hopping to the next spot.
   Liquidate vulnerable targets: he stays in his spot and keeps firing at a vulnerable enemy.
+  Limit sneak attacks: he walks at an unaware enemy only as a fight opens and from close by.
 
 Conduct:
 Conduct improves choices the engine already makes, with no takeover. Military factions mostly keep its discipline, and bandits and other scavengers mostly don't.

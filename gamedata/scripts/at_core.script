@@ -68,6 +68,7 @@ local function _update_best_enemy(npc, state, now)
     if id == state.best_enemy_id then return end
     _remove_edge(state)
     state.best_enemy_id = id
+    state.best_enemy_since = now
     if id then
         local bucket = _best_enemy_of[id]
         if not bucket then bucket = {} _best_enemy_of[id] = bucket end

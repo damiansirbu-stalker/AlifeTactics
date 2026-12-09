@@ -126,10 +126,10 @@
     <text>A stalker who is reloading, or hurt after a hit, falls back to farther cover while his enemy is strong, and the pull ends when he recovers. (Intelligence, Personality)</text>
   </string>
   <string id="ui_mcm_at_commitment_desc">
-    <text>Commitment keeps a stalker on a fire action, at the same cover, while it still works. He switches as soon as he loses sight, his shot is blocked or his enemy is gone. Inactive on modded exes without this feature.</text>
+    <text>Commitment keeps a stalker on a fire action, at the same cover, while it still works. He switches as soon as he loses sight, his shot is blocked or his enemy is gone. It also keeps him from walking straight at an enemy who does not see him, unless the fight is just starting and he is close.</text>
   </string>
   <string id="ui_mcm_at_conduct_desc">
-    <text>Conduct gives disciplined stalkers better habits in how they hold cover and how close they fight. A stalker has the discipline for life or not at all, and trained military factions have it most often. Inactive on modded exes without this feature.</text>
+    <text>Conduct gives disciplined stalkers better habits in how they hold cover and how close they fight. A stalker has the discipline for life or not at all, and trained military factions have it most often.</text>
   </string>
   <string id="ui_mcm_at_conduct_conduct_posture">
     <text>Cover posture</text>
@@ -144,10 +144,10 @@
     <text>Every armed stalker may take cover as far back as his weapon still hits, so he no longer creeps toward the enemy with each cover change. A disciplined stalker also keeps his weapon's best distance. (Intelligence, Personality)</text>
   </string>
   <string id="ui_mcm_at_reaction_desc">
-    <text>Reaction gives each rank a different aim, in how fast the barrel follows a moving target, how tightly it holds a strafing one, and how well he leads a runner. Inactive on modded exes without this feature.</text>
+    <text>Reaction gives each rank a different aim, in how fast the barrel follows a moving target, how tightly it holds a strafing one, and how well he leads a runner.</text>
   </string>
   <string id="ui_mcm_at_discipline_desc">
-    <text>Discipline gives each rank a different trigger, and higher ranks fire shorter bursts more often. Inactive on modded exes without this feature.</text>
+    <text>Discipline gives each rank a different trigger, and higher ranks fire shorter bursts more often.</text>
   </string>
   <string id="ui_mcm_at_range_desc">
     <text>Planned: stalkers answer and open fire as far as their weapon reaches. Today a stalker shot from beyond the fight range can only take cover. There is no setting yet.</text>
@@ -651,13 +651,19 @@
     <text>Cover pinning</text>
   </string>
   <string id="ui_mcm_at_commitment_commitment_cover_pin_desc">
-    <text>A stalker firing with a clear shot keeps his cover, even when a better spot opens nearby. Losing sight, a blocked shot or an enemy out of range still lets him move. Inactive on modded exes without this feature.</text>
+    <text>A stalker firing with a clear shot keeps his cover, even when a better spot opens nearby. Losing sight, a blocked shot or an enemy out of range still lets him move.</text>
   </string>
   <string id="ui_mcm_at_commitment_commitment_liquidate">
     <text>Liquidate vulnerable targets</text>
   </string>
   <string id="ui_mcm_at_commitment_commitment_liquidate_desc">
     <text>When his enemy cannot answer, because he is reloading, empty, unarmed, sprinting, climbing or turned away, a stalker keeps firing past his commitment limit. He moves once the enemy can answer again, and mutants never trigger it. (Intelligence, Personality)</text>
+  </string>
+  <string id="ui_mcm_at_commitment_commitment_sudden_attack">
+    <text>Limit sneak attacks</text>
+  </string>
+  <string id="ui_mcm_at_commitment_commitment_sudden_attack_desc">
+    <text>A stalker whose enemy does not see him walks straight at that enemy. With this on, he does it only at the start of a fight and from close by, and takes cover otherwise.</text>
   </string>
   <string id="ui_mcm_at_commitment_commitment_enabled">
     <text>Enable Commitment</text>
@@ -700,7 +706,7 @@
     <text>Hit reaction hold</text>
   </string>
   <string id="ui_mcm_at_combat_combat_hit_hold_desc">
-    <text>A stalker hit while standing, or staggered by the hit, holds his place until the reaction ends. It works on every stalker, in a maneuver or not. Inactive on modded exes without this feature.</text>
+    <text>A stalker hit while standing, or staggered by the hit, holds his place until the reaction ends. It works on every stalker, in a maneuver or not.</text>
   </string>
   <string id="ui_mcm_at_combat_hdr_maneuvers">
     <text>Maneuvers</text>
@@ -715,7 +721,7 @@
     <text>Reload cover</text>
   </string>
   <string id="ui_mcm_at_combat_maneuver_reload_cover_desc">
-    <text>A stalker caught reloading in a watcher's line of fire runs to the nearest cover that hides him, reloading on the way. Unwatched, he reloads where he stands. Inactive on modded exes without this feature. (Intelligence, Personality)</text>
+    <text>A stalker caught reloading in a watcher's line of fire runs to the nearest cover that hides him, reloading on the way. Unwatched, he reloads where he stands. (Intelligence, Personality)</text>
   </string>
   <string id="ui_mcm_at_combat_maneuver_kite">
     <text>Kite</text>
@@ -765,7 +771,7 @@
   </string>
   <!-- ==================== PERCEPTION FOLDER (SOUND / VISION / DANGER) ==================== -->
   <string id="ui_mcm_at_vision_desc">
-    <text>Vision gives each rank a different detection, in how fast a stalker turns a glimpse into a confirmed threat and how far out he starts to notice one. A novice matches your install, and higher ranks notice sooner and farther. Inactive on modded exes without this feature.</text>
+    <text>Vision gives each rank a different detection, in how fast a stalker turns a glimpse into a confirmed threat and how far out he starts to notice one. A novice matches your install, and higher ranks notice sooner and farther.</text>
   </string>
   <string id="ui_mcm_at_perception_danger_desc">
     <text>Danger fixes how stalkers react to a threat they sense, on top of whichever danger scheme your modpack ships. It adds a reaction to distant hits and to a missed knife swing, and it sets how hard NPCs focus on you.</text>
@@ -834,7 +840,7 @@
     <text>Player target pull</text>
   </string>
   <string id="ui_mcm_at_danger_selection_actor_bias_desc">
-    <text>How strongly an NPC focuses on you while you can see him, against the pull other targets have. 300 weighs you like any other fighter, 900 is the vanilla pull toward you, and 0 removes it. Inactive on modded exes without this feature.</text>
+    <text>How strongly an NPC focuses on you while you can see him, against the pull other targets have. 300 weighs you like any other fighter, 900 is the vanilla pull toward you, and 0 removes it.</text>
   </string>
   <string id="ui_mcm_at_danger_fix_config_isolation">
     <text>Danger config isolation</text>
@@ -961,13 +967,13 @@
     <text>Sticky targeting</text>
   </string>
   <string id="ui_mcm_at_vf_sticky_targeting_desc">
-    <text>A stalker shot by an enemy he could not see kept firing at a target he could see. He now turns to the attacker, and that pull fades with distance. Inactive on modded exes without this feature.</text>
+    <text>A stalker shot by an enemy he could not see kept firing at a target he could see. He now turns to the attacker, and that pull fades with distance.</text>
   </string>
   <string id="ui_mcm_at_vf_player_bias">
     <text>Player bias</text>
   </string>
   <string id="ui_mcm_at_vf_player_bias_desc">
-    <text>Stalkers made you their target much more often if you saw them than if another stalker did, and whole groups picked you. The Perception &gt; Danger &gt; Player target pull slider sets how hard you pull. Inactive on modded exes without this feature.</text>
+    <text>Stalkers made you their target much more often if you saw them than if another stalker did, and whole groups picked you. The Perception &gt; Danger &gt; Player target pull slider sets how hard you pull.</text>
   </string>
   <string id="ui_mcm_at_vf_hdr_accuracy">
     <text>Accuracy (shot dispersion)</text>
@@ -994,7 +1000,7 @@
     <text>Hit-reaction slide</text>
   </string>
   <string id="ui_mcm_at_vf_hit_hold_desc">
-    <text>A standing stalker hit by a bullet slid across the ground while the hit animation played. Now he holds his place until the animation ends. Works while Combat &gt; General &gt; Hit reaction hold is on. Inactive on modded exes without this feature.</text>
+    <text>A standing stalker hit by a bullet slid across the ground while the hit animation played. Now he holds his place until the animation ends. Works while Combat &gt; General &gt; Hit reaction hold is on.</text>
   </string>
   <string id="ui_mcm_at_vf_anim_body">
     <text>Maneuver on an animating body</text>
@@ -1060,7 +1066,7 @@
     <text>Chimera jump rest</text>
   </string>
   <string id="ui_mcm_at_vf_jump_rest_desc">
-    <text>A chimera or lurker could jump again the moment it landed, and put a second hit on you right after the first. Both now rest after each jump. Inactive on modded exes without this feature.</text>
+    <text>A chimera or lurker could jump again the moment it landed, and put a second hit on you right after the first. Both now rest after each jump.</text>
   </string>
   <!-- ==================== JAMMING PAGE ==================== -->
   <string id="ui_mcm_at_jam_desc">
@@ -1124,7 +1130,7 @@
     <text>Health regeneration</text>
   </string>
   <string id="ui_mcm_at_gear_gear_regen_enabled_desc">
-    <text>Chemical artefacts give their carrier a slow health restore. Inactive on modded exes without this feature.</text>
+    <text>Chemical artefacts give their carrier a slow health restore.</text>
   </string>
   <string id="ui_mcm_at_gear_gear_aura_enabled">
     <text>Artefact distortion</text>
@@ -1136,13 +1142,13 @@
     <text>Binocular spotters</text>
   </string>
   <string id="ui_mcm_at_gear_gear_binoc_enabled_desc">
-    <text>A stalker with binoculars sees farther by day. Inactive on modded exes without this feature.</text>
+    <text>A stalker with binoculars sees farther by day.</text>
   </string>
   <string id="ui_mcm_at_gear_gear_nvg_enabled">
     <text>Night-vision at night</text>
   </string>
   <string id="ui_mcm_at_gear_gear_nvg_enabled_desc">
-    <text>A stalker with a night-vision device sees farther at night. Inactive on modded exes without this feature.</text>
+    <text>A stalker with a night-vision device sees farther at night.</text>
   </string>
   <!-- ==================== DEVELOPMENT PAGE ==================== -->
   <string id="ui_mcm_at_development_desc">

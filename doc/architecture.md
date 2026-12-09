@@ -100,7 +100,7 @@ The container level is the MCM tree in `at_mcm.script`, 1:1 in grouping, order a
 tab              page              module                  trigger
 Combat           General           at_faction, at_core     the Intelligence pair; Hit reaction hold on the core loop
                  Maneuvers         at_maneuvers            the core loop
-                 Commitment        at_commitment           the action-switch and cover re-pick vetoes
+                 Commitment        at_commitment           the action-switch and cover re-pick vetoes, the body-state ask of a sudden attack
                  Conduct           at_conduct              the body-state and combat-distance asks
                  Behaviors         at_behaviors            the core loop
 Effectiveness    Accuracy          at_accuracy             the shot dispersion callback
@@ -167,6 +167,7 @@ hit_at, hit_by                  at_core (hit)             the last landed hit: t
 reloading, reload_at            at_core (reload edges)    the reload window, from the engine reload events
 actor_dist_sqr                  the loop                  squared distance to the player
 best_enemy_id, best_enemy_at    the loop                  the engine's selection, refreshed every 600ms
+best_enemy_since                the loop                  when that selection last changed
 gate, maneuver, dest, enemy_id  at_maneuvers              the takeover flag, open row, destination, committed target
 window_starts                   at_maneuvers (start)      per-row starts inside window_limit_sec, an xttltable counter
 push_*, pull*                   at_behaviors              the open press and pull windows
@@ -344,15 +345,17 @@ run_maneuver -> _try_end_maneuver: arrival, or _check_end_reload_cover once xcom
 
 ### Commitment
 
-Does: holds a stalker on a winning fire action. It is a veto on two engine hooks.
-Changes: it answers deny on a proposed action switch or cover re-pick.
-Stops: it only denies. A transition that does not leave a fire action passes.
+Does: holds a stalker on a winning fire action, and refuses xray's sudden attack outside a fight's opening. It is a veto on three engine hooks.
+Changes: it answers deny on a proposed action switch or cover re-pick, and writes the combat planner's `UseSuddenness` false.
+Stops: it only refuses, and xray picks the next action. A transition that does not leave a fire action passes.
 
 ```
 npc_on_combat_action_switch (xcombat.on_action_switch) -> _on_action_switch: flags.allow = false (at_commitment.script)
   kill_enemy, kill_if_not_visible -> take_cover, get_ready_to_kill : held while he sees the enemy, the lane is clear (can_kill_member), fire_make_sense
   detour_enemy -> take_cover                                       : held while blind, released on sight
 npc_on_best_cover_repick (xcombat.on_cover_repick) -> _on_cover_repick: denies the swap that clears InCover
+npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_state, the sudden_attack operator only
+  the first ask of a sudden attack -> _check_sudden_attack_block -> late or far -> xcombat.stop_sudden_attack
 ```
 
 - `kill_enemy` requires `InCover` (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::add_actions`), and a re-pick clears it before the exit is proposed.
@@ -360,6 +363,12 @@ npc_on_best_cover_repick (xcombat.on_cover_repick) -> _on_cover_repick: denies t
 - `commitment_hold_s` caps one continuous refusal. An allowed switch resets it.
 - At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`). It needs liquidate in the repertoire.
   The first deferral rolls Intelligence and spends a compose start. A failed roll or a dry bucket ends the hold.
+- xray sets `UseSuddenness` at every start of the combat planner, a maneuver's hand-back included, keeps it while the enemy does not see him and no group member is in combat,
+  and with it on `sudden_attack` is the only open action: a straight walk or run to the enemy's remembered position (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::initialize`).
+  xray asks nobody before it, so the body-state ask every tick of that action makes is the event, and the write is the refusal.
+- Limit sneak attacks (`commitment_sudden_attack`) keeps a sudden attack only as an opening from close by. `late`: the record holds this same enemy, refreshed within `sudden_attack_opening_ms`,
+  and selected longer ago than that. `far`: the remembered position is past `sudden_attack_max_m`, xray's own measure. A record that is stale or names another enemy reads as an opening.
+- The verdict is kept per stalker in `_sudden_attack` and reused for asks closer than 1 s, so an allowed one runs to its end. Any enemy counts, as for the two vetoes.
 
 ### Conduct
 
@@ -762,6 +771,7 @@ set_movement_hold (PR #645)                Hit reaction hold              vanill
 set_vision_speed                           Vision                         vanilla detection
 set_health_restore_boost                   Gear chemical regen            the chemical strength joins DAMAGE_RESIST
 npc_on_combat_set_body_state               Conduct posture                vanilla posture
+npc_on_combat_set_body_state               Commitment sudden attack       probed, xray's sudden attack runs
 the misfire functor (xr_weapon_jam)        Jamming                        probed, inert
 the monster hook set (xmonster)            Mutants                        probed, inert
 ```
