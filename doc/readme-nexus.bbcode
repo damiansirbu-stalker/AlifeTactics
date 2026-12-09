@@ -1,6 +1,6 @@
 [line]
 [center]
-[size=5][b]Version 1.3.1 (xlibs 1.10.0, demonized [url=https://github.com/themrdemonized/xray-monolith/releases]latest[/url])[/b][/size]
+[size=5][b]Version 1.3.1 (xlibs 1.10.2, demonized [url=https://github.com/themrdemonized/xray-monolith/releases]latest[/url])[/b][/size]
 [size=4][b][url=https://github.com/damiansirbu-stalker/AlifeTactics/blob/main/doc/changelog]Changelog[/url] · [url=https://damiansirbu-stalker.github.io/AlifeTactics/health/]Health[/url] · [url=https://damiansirbu-stalker.github.io/AlifeTactics/jitprofiler/]JitProfiler[/url] · [url=https://github.com/damiansirbu-stalker/AlifeTactics/issues]Bugs[/url] · [url=https://github.com/damiansirbu-stalker/AlifeTactics/blob/main/doc/readme_ru.txt]Russian[/url] · [url=https://github.com/damiansirbu-stalker/AlifeTactics/blob/main/doc/manifesto.md]Manifesto[/url][/b][/size]
 [/center]
 [line]
@@ -60,7 +60,9 @@ However many stalkers fight you, only a few of them make a move on you at once.
   Flee: the last man of a beaten squad may sling his weapon and run for a distant friendly base, once the shooting pauses and you are not right on top of him.
   Retreat: hurt and exposed, he falls back to cover still firing.
   Kite: an enemy inside his gun's minimum range makes him back off down a clear lane, still firing.
+  Outrange: an enemy whose weapon wins up close, like a shotgun, makes him back away firing until he is out of its reach, as long as the enemy closes slower than he can back off.
   Pickoff: outranging an enemy who isn't pressing him, he plants and picks him off with single shots, and he breaks off the moment you aim at him or close in.
+  Emission Override: during an emission or a psi storm no maneuver starts and the one in progress ends, so stalkers stay in shelter.
 
 [b]Commitment[/b]
 Commitment holds a stalker to a plan that works, where vanilla drops it at the smallest change, a teammate crossing his line or a better cover spot a step away.
@@ -70,7 +72,7 @@ Commitment holds a stalker to a plan that works, where vanilla drops it at the s
 [b]Conduct[/b]
 Conduct improves choices the engine already makes, with no takeover. Military factions mostly keep its discipline, and bandits and other scavengers mostly don't.
   Cover posture: a trained rifleman crouches for a clear shot and stands to fire over a low wall.
-  Weapon spacing: an SMG gunner takes closer cover, and a skilled sniper keeps his distance.
+  Weapon spacing: every stalker may take cover as far back as his weapon still hits, so he stops creeping toward the enemy, and a disciplined one keeps his weapon's best distance.
 
 [b]Behaviors[/b]
 Push and Pull read who is caught weak in a fight, you or another stalker.
@@ -139,6 +141,7 @@ Danger is how a stalker reacts to a hit, a body or a grenade.
 AlifeTactics fixes its broken reactions and adds new ones.
   Distant Hits: a stalker sniped from far off turns and seeks cover.
   Attempted Murder: if your knife swing misses the stalker in front of you, he gets up and faces you with his weapon raised, and a hostile who then sees you fights.
+  Emission Override: during an emission or a psi storm a stalker who is not fighting stays put after a noise, a hit or a nearby bullet, and Distant Hits is off.
 
 [size=4][b]Mechanics[/b][/size]
 
@@ -229,7 +232,7 @@ Abilities the creature already has, whose numbers Wild spreads between individua
 
 Vanilla leaves many combat behaviours broken, and AlifeTactics carries more than 30 fixes for them.
 Each fix is listed on the Fixes tab, and these are the ones you notice.
-  Danger scheme: a sniped stalker takes cover, knows his shooter, answers his newest attacker, dodges grenades at full radius, holds fire only for a friend in his line and relaxes after the fight.
+  Danger scheme: a sniped stalker takes cover, knows his shooter, answers his newest attacker, holds fire only for a friend in his line and relaxes after the fight.
   Corpse investigation: stalkers search every corpse they find, every time.
   Target selection: a hit stalker turns on his shooter, and NPCs weigh you like any other enemy.
   Accuracy: rank sets each stalker's spread, where vanilla gave all of them one.
@@ -245,6 +248,11 @@ Anomaly 1.5.3
 Modded exes: themrdemonized 20250908 or newer, or AOEngine v0.5.2 or newer. The full feature set needs the latest demonized build. A feature needing a newer one is inactive or reduced on older exes.
 [url=https://www.nexusmods.com/stalkeranomaly/mods/102]xlibs[/url]
 MCM
+
+[b]Update check[/b]
+On the first save load of each game launch, the mod asks GitHub during the loading screen whether a newer release is out. It needs xlibs 1.10.1 or newer.
+A newer version shows at the foot of its MCM page. Check for updates at launch in the Development tab turns the check off, and Check for update asks right away, whenever you want.
+GitHub sees your IP address and the names of the mods it checks. Each request carries only the mod's name and the word xlibs, with no save data, settings or player name.
 
 [size=4][b]Compatibility[/b][/size]
 Depends only on xlibs. Install and uninstall mid-save work. Tested: Anomaly 1.5.3, GAMMA, EFP, Zona, Forgotten Zone.

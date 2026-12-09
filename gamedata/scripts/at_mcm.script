@@ -175,6 +175,7 @@ local defaults = {
     log_flush = false,
     hud_position   = "off",
     world_trace_enabled = false,
+    update_check = true,
 }
 
 local RegisterScriptCallback = RegisterScriptCallback
@@ -353,6 +354,7 @@ local _key_to_tab = {
     btn_update_check = "development",
     hud_position   = "development",
     world_trace_enabled = "development",
+    update_check = "development",
 }
 
 local function build_path(key)
@@ -1102,6 +1104,8 @@ function on_mcm_load()
                             {"bottom_right", "bottomright"},
                         },
                     },
+
+                    { id = "update_check", type = "check", val = 1, def = true },
 
                     { id = "div_reset", type = "line" },
                     { id = "warn_reset", type = "desc", text = "ui_mcm_at_development_reset_warning", clr = {255, 240, 200, 80} },
