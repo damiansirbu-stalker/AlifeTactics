@@ -310,15 +310,20 @@ flee          hurt, a threat in reach, the last man,          a far friendly bas
               not under fire; on its 1 - Intelligence check   the threat
 retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
 kite          a threat too_close: inside his weapon minimum   a clear lane back past his minimum   FIRE; WALK     arrival or the cap
-outrange      the enemy outranged him: inside the enemy's     a clear lane back to his optimal,    FIRE; WALK     arrival or the cap
-              effective, whose reach x 1.2 stays short of     only while the enemy closes slower
-              his optimal                                     than his backward walk
+outrange      the enemy outranged him: inside the enemy's     concealed cover past the enemy's     FIRE; WALK     arrival or the cap
+              effective, whose reach x 1.2 stays short of     effective, else a clear lane to it,
+              his optimal                                     unless the enemy closes faster than
+                                                              or as fast as his backward walk
 pickoff       stalled, and he outranges the enemy             holds                                single; STILL  the cap, or back in the enemy's reach
 ```
 
 The three range rows read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two rows answer the same need.
 - Kite and outrange share `_find_back_lane`. It takes only a lane his backward walk covers within the cap, `danger_stand_walk_backward` of his movement section times `maneuver_max_ms`,
   since a lane cut short leaves the need standing. Each row refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
+  The lane comes from `xcombat.find_back_lane`: straight back, then 45 and 90 degrees to each side, each heading at the length that ends at the row's distance,
+  and only an end past the row's line, that distance less `kite_clear_m`, is taken.
+- Outrange goes back past the enemy's effective distance by `kite_clear_m`, where its need ends, and no farther. It is refused while the enemy closes faster than the backward walk, and a missing speed sample passes. It first asks `xcombat.get_best_cover` for concealed cover at least that far
+  from the enemy, within the radius his backward walk covers in the cap and inside his own effective range, reserves it, and falls back to the lane.
 - Outrange reads the enemy's closing speed from `_update_closing_speed`: his step between two selections along the line from where he stood to the stalker, so a sideways step reads 0. Only the selection samples it.
 
 One maneuver end to end, `reload_cover`:
@@ -366,9 +371,10 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 - xray sets `UseSuddenness` at every start of the combat planner, a maneuver's hand-back included, keeps it while the enemy does not see him and no group member is in combat,
   and with it on `sudden_attack` is the only open action: a straight walk or run to the enemy's remembered position (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::initialize`).
   xray asks nobody before it, so the body-state ask every tick of that action makes is the event, and the write is the refusal.
-- Limit sneak attacks (`commitment_sudden_attack`) keeps a sudden attack only as an opening from close by. `late`: the record holds this same enemy, refreshed within `sudden_attack_opening_ms`,
-  and selected longer ago than that. `far`: the remembered position is past `sudden_attack_max_m`, xray's own measure. A record that is stale or names another enemy reads as an opening.
-- The verdict is kept per stalker in `_sudden_attack` and reused for asks closer than 1 s, so an allowed one runs to its end. Any enemy counts, as for the two vetoes.
+- Sneak attack (`commitment_sudden_attack`) keeps a sudden attack only as an opening from close by behind the enemy's back. `late`: the record holds this same enemy, refreshed within `sudden_attack_opening_ms`,
+  and selected longer ago than that. `far`: the remembered position is past `sudden_attack_max_m`, xray's own measure. `facing`: the enemy does not have his back turned (`at_core.is_enemy_back_turned`). A record that is stale or names another enemy reads as an opening.
+- The verdict is kept per stalker in `_sudden_attack` and reused for asks closer than 1 s, so an allowed one runs on: every ask is answered crouch, and a hit landed since its start turns the verdict to `hit` and stops it. Any enemy counts, as for the two vetoes.
+  `get_recent_sudden_attack` hands the debug HUD that verdict for 4 s, the `get_recent_hold` shape.
 
 ### Conduct
 

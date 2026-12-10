@@ -150,30 +150,23 @@ end
 -- One line per lane decision; result names the refusal, a refusing threat as threat=<id>.
 local function _trace_back_lane(state, memo, row_name, goal_m, vp, result)
     if not at_debug.is_on() then return end
-    at_debug.debug("[CMB] can_%s id=%s name=%s dist=%.1f goal_m=%.1f dest_enemy_m=%.1f result=%s",
+    at_debug.debug("[CMB] can_%s id=%s name=%s dist=%.1f goal_m=%.1f dest_enemy_m=%.1f lane_m=%.1f enemy_kind=%s result=%s",
         row_name, show(state.id), show(state.name), memo.staged_dist, goal_m,
-        vp and math_sqrt(xmath.get_flat_dist(vp, memo.staged_pos)) or -1, result)
+        vp and math_sqrt(xmath.get_flat_dist(vp, memo.staged_pos)) or -1, vp and math_sqrt(xmath.get_flat_dist(vp, memo.npc_pos)) or -1,
+        show(memo.enemy_kind), result)
 end
 
--- A clear lane walking back from the staged threat until he stands goal_m from it, or nil.
+-- A clear lane back from the staged threat that ends past the row's line, goal_m less the kite_clear_m margin, aimed at goal_m; or nil.
 -- Refused when his backward walk cannot cover it within the row's cap, since a lane cut short leaves the need standing (architecture.md, Rules and invariants).
 local function _find_back_lane(npc, state, memo, goal_m, row_name, refused)
-    local ep, dist = memo.staged_pos, memo.staged_dist
     local speed = _get_backpedal_speed(npc)
-    local back_m = goal_m - dist
-    if not speed or back_m > speed * LANE_MAX_S then
+    if not speed or goal_m - memo.staged_dist > speed * LANE_MAX_S then
         _trace_back_lane(state, memo, row_name, goal_m, nil, speed and "far" or "no_speed")
         return nil
     end
-    local np = memo.npc_pos
-    local dir
-    if dist > 0 then
-        dir = vector():set((np.x - ep.x) / dist, 0, (np.z - ep.z) / dist)
-    else
-        local fwd = xcombat.get_facing(npc)
-        dir = vector():set(-fwd.x, 0, -fwd.z)
-    end
-    local vid = xcombat.find_free_lane(npc, dir, back_m, KITE_ARC_DEG, KITE_SPREAD_DEG)
+    local vid = xcombat.find_back_lane(npc, memo.staged_pos, {
+        goal_m = goal_m, min_m = goal_m - KITE_CLEAR_M, max_walk_m = speed * LANE_MAX_S, arc_deg = KITE_ARC_DEG, max_spread_deg = KITE_SPREAD_DEG,
+    })
     if not vid then
         _trace_back_lane(state, memo, row_name, goal_m, nil, "no_lane")
         return nil
@@ -190,17 +183,27 @@ local function _find_kite_lane(npc, _enemy, state, _tg, memo)
     return _find_back_lane(npc, state, memo, goal_m, "kite", KITE_REFUSED)
 end
 
--- Outrange starts only while the enemy closes slower than he can walk back; a charger reaches his minimum and kite takes him.
-local function _find_outrange_lane(npc, _enemy, state, _tg, memo)
+-- Outrange is refused while the enemy closes faster than he can walk back, since a charger reaches his minimum and kite takes him; no speed sample passes.
+-- He goes back past the enemy's effective range, where the need ends: to concealed cover his walk covers within the cap, else along a clear lane.
+local function _find_outrange_cover(npc, _enemy, state, _tg, memo)
     local closing = memo.closing_mps
     local speed = _get_backpedal_speed(npc)
-    if not (closing and speed and closing < speed) then
-        if at_debug.is_on() then at_debug.debug("[CMB] can_outrange id=%s name=%s dist=%.1f closing=%s result=closing",
-            show(state.id), show(state.name), state.dist, show(closing)) end
+    if not speed or (closing and closing >= speed) then
+        if at_debug.is_on() then at_debug.debug("[CMB] can_outrange id=%s name=%s dist=%.1f closing=%s result=%s",
+            show(state.id), show(state.name), state.dist, show(closing), speed and "closing" or "no_speed") end
         return nil
     end
-    local goal_m = xcombat.get_weapon_range(memo.kind).optimal
-    return _find_back_lane(npc, state, memo, goal_m, "outrange", OUTRANGE_REFUSED)
+    local goal_m = xcombat.get_weapon_range(memo.enemy_kind).effective + KITE_CLEAR_M
+    local vid = xcombat.get_best_cover(npc, memo.staged_pos, {
+        radius = speed * LANE_MAX_S, give_ground = goal_m, max_dist = xcombat.get_weapon_range(memo.kind).effective, owner_id = state.id,
+    })
+    local vp = vid and level.vertex_position(vid)
+    if not vp or _find_lane_threat(npc, state, memo, vp, OUTRANGE_REFUSED) or not xcombat.register_cover(vid, state.id) then
+        return _find_back_lane(npc, state, memo, goal_m, "outrange", OUTRANGE_REFUSED)
+    end
+    _trace_back_lane(state, memo, "outrange", goal_m, vp, "cover")
+    state.cover_lvid = vid
+    return vid
 end
 
 -- Closest threat-set member passing qualify(member, dist_m), with its distance; nil when none.
@@ -1004,7 +1007,7 @@ local function _load_config()
         find_flee_base         = _find_flee_base,
         find_retreat_cover     = _find_retreat_cover,
         find_kite_lane         = _find_kite_lane,
-        find_outrange_lane     = _find_outrange_lane,
+        find_outrange_cover    = _find_outrange_cover,
         find_pickoff_spot      = _find_pickoff_spot,
         check_end_reload_cover = _check_end_reload_cover,
         check_end_pickoff      = _check_end_pickoff,

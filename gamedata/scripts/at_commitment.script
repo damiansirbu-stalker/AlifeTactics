@@ -235,36 +235,47 @@ local function _on_action_changed(npc, prev_op, new_op)
         xcombat.can_see(npc, enemy) and "yes" or "no", npc:position():distance_to(enemy:position()))
 end
 
---- The reason this sudden attack is refused, nil when it opens the fight from close by: late, the fight with this enemy is already on, or far.
+--- The reason this sudden attack is refused, nil for an opening from close by behind the enemy's back: late (the fight with him is on), far, or facing.
 local function _check_sudden_attack_block(npc, record, enemy, tg)
     local since = record.best_enemy_since
     local is_current = record.best_enemy_id == enemy:id() and (tg - (record.best_enemy_at or 0)) <= SUDDEN_ATTACK_OPENING_MS
     if is_current and since and (tg - since) >= SUDDEN_ATTACK_OPENING_MS then return "late" end
     if npc:position():distance_to(xcombat.get_track_pos(npc, enemy, false)) > SUDDEN_ATTACK_MAX_M then return "far" end
+    if not at_core.is_enemy_back_turned(enemy, npc) then return "facing" end
     return nil
 end
 
---- Decide once per sudden attack, on its first body-state ask, and stop the one that is late or far; asks closer than the gap belong to the same one.
-local function _on_combat_body_state(npc, world_operator)
+--- Judge a sudden attack on its first body-state ask; nil for a stalker Commitment leaves alone.
+local function _try_sudden_attack(npc, id, tg)
+    if not at_faction.is_participant(npc) then return nil end
+    local record = at_core.get_combat_record(id)
+    local enemy = record and xcombat.get_best_enemy(npc)
+    if not enemy then return nil end
+    local entry = { since = tg, at = tg, reason = _check_sudden_attack_block(npc, record, enemy, tg) }
+    _sudden_attack[id] = entry
+    if at_debug.is_on() then
+        at_debug.debug("[CMT] sudden_attack id=%d name=%s verdict=%s dist=%.0f enemy=%d", id, npc:name(), entry.reason or "opening",
+            npc:position():distance_to(xcombat.get_track_pos(npc, enemy, false)), enemy:id())
+    end
+    return entry
+end
+
+--- Answer one body-state ask of xray's sudden attack: stop a refused one, also once a hit lands on him, and crouch an allowed one all the way.
+local function _on_combat_body_state(npc, world_operator, _body_state, flags)
     if world_operator ~= SUDDEN_ATTACK_OP then return end
     if not (cfg.commitment_enabled and cfg.commitment_sudden_attack) then return end
     local id, tg = npc:id(), time_global()
-    local last = _sudden_attack[id]
-    if last and (tg - last.at) < SUDDEN_ATTACK_GAP_MS then
-        last.at = tg
-        if last.reason then xcombat.stop_sudden_attack(npc) end
-        return
-    end
-    if not at_faction.is_participant(npc) then return end
+    local entry = _sudden_attack[id]
+    if not (entry and (tg - entry.at) < SUDDEN_ATTACK_GAP_MS) then entry = _try_sudden_attack(npc, id, tg) end
+    if not entry then return end
+    entry.at = tg
     local record = at_core.get_combat_record(id)
-    local enemy = record and xcombat.get_best_enemy(npc)
-    if not enemy then return end
-    local reason = _check_sudden_attack_block(npc, record, enemy, tg)
-    _sudden_attack[id] = { at = tg, reason = reason }
-    if reason then xcombat.stop_sudden_attack(npc) end
-    if not at_debug.is_on() then return end
-    at_debug.debug("[CMT] sudden_attack id=%d name=%s verdict=%s dist=%.0f enemy=%d", id, npc:name(), reason or "opening",
-        npc:position():distance_to(xcombat.get_track_pos(npc, enemy, false)), enemy:id())
+    if not entry.reason and record and (record.hit_at or 0) >= entry.since then
+        entry.reason = "hit"
+        at_debug.debug("[CMT] sudden_attack id=%d verdict=hit after=%dms", id, tg - entry.since)
+    end
+    if entry.reason then xcombat.stop_sudden_attack(npc) return end
+    flags.body_state = move.crouch
 end
 
 local function _clear_npc(id)
@@ -381,6 +392,17 @@ function get_recent_hold(id)
     if not rec then return nil end
     if time_global() - rec.at > RECENT_HOLD_MS then
         _last[id] = nil
+        return nil
+    end
+    return rec
+end
+
+--- The last sudden attack verdict for id while fresh ({ at, reason }, reason nil for an opening) or nil; lazily purged on read.
+function get_recent_sudden_attack(id)
+    local rec = _sudden_attack[id]
+    if not rec then return nil end
+    if time_global() - rec.at > RECENT_HOLD_MS then
+        _sudden_attack[id] = nil
         return nil
     end
     return rec

@@ -124,6 +124,8 @@ local function _format_systems(id, maneuver)
         end
     end
     if #tokens > 0 then driver = "HOLD" end
+    local verdict = at_commitment.get_recent_sudden_attack(id)
+    if verdict then tokens[#tokens + 1] = verdict.reason and ("Sneak attack refused: " .. verdict.reason) or "Sneak attack" end
     if at_behaviors.get_push(id) then
         tokens[#tokens + 1] = "PUSH"
         driver = driver or "PUSH"

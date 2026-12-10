@@ -44,14 +44,14 @@ under_fire_ms   = 2000     ; flee and pickoff decline while a hit landed or a sh
 reload_cover_cone_deg = 60 ; reload_cover fires when a watching threat faces the reloader within this cone with a clear shot line
 reload_stale_ms = 6000     ; a reload start-edge older than this is stale (the stop edge is best-effort)
 pickoff_targeted_deg = 10  ; pickoff declines (and an open hold ends) while his target's aim is within this many degrees with a clear line
-maneuver_max_ms = 8000     ; stuck cap - a committed maneuver hands back after this even if it never arrives; kite and outrange take only a lane his backward walk covers within it
+maneuver_max_ms = 8000     ; stuck cap - a committed maneuver hands back after this even if it never arrives; kite and outrange take only a cover or lane his backward walk covers within it
 pickoff_hold_ms = 8000     ; pickoff is a deliberate-fire hold (ends_on=time)
 counterflank_max_ms = 3000 ; counterflank is a hold: the turn makes the actor seen, the engine's selection flips
 flee_max_ms     = 20000    ; flee is a rout (ends_on=arrival); a rout to a far base needs a longer cap
 flee_min_dist_m = 5        ; flee only when the enemy is at least this far - nobody turns their back point-blank (0 = off)
 flee_base_min_dist_m = 100 ; flee only to a friendly base at least this far away - a real rout, not a near hop
 
-; Kite walks back to the weapon minimum (xcombat.WEAPON_RANGES) plus this margin, so one enemy step does not re-open it; outrange walks back to the weapon optimal.
+; Kite walks back to the weapon minimum (xcombat.WEAPON_RANGES) plus this margin, so one enemy step does not re-open it; outrange goes back past the enemy's effective distance by the same margin, to concealed cover when one is in walking range.
 kite_clear_m = 2
 
 ; The combat core (at_core.script reads this section): the gate and the shared start budget. The gate admits any combatant within gate_radius_m of the player, one radius for everything,
