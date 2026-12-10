@@ -85,7 +85,7 @@ However many stalkers fight you, only a few of them make a move on you at once.
   Flee: the last man of a beaten squad may sling his weapon and run for a distant friendly base, once the shooting pauses and you are not right on top of him.
   Retreat: hurt and exposed, he falls back to cover still firing.
   Kite: an enemy inside his gun's minimum range makes him back off down a clear lane, still firing.
-  Outrange: an enemy whose weapon wins up close, like a shotgun, makes him back away firing until he is out of its reach, as long as the enemy closes slower than he can back off.
+  Outrange: an enemy whose weapon wins up close, like a shotgun, makes him back away firing until he is out of its reach, to cover when one is near, as long as the enemy closes slower than he can back off.
   Pickoff: outranging an enemy who isn't pressing him, he plants and picks him off with single shots, and he breaks off the moment you aim at him or close in.
   Emission Override: during an emission or a psi storm no maneuver starts and the one in progress ends, so stalkers stay in shelter.
 
