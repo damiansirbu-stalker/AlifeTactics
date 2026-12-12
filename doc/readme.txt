@@ -99,6 +99,7 @@ Conduct:
 Conduct improves choices the engine already makes, with no takeover. Military factions mostly keep its discipline, and bandits and other scavengers mostly don't.
   Cover posture: a trained rifleman crouches for a clear shot and stands to fire over a low wall.
   Weapon spacing: every stalker may take cover as far back as his weapon still hits, so he stops creeping toward the enemy, and a disciplined one keeps his weapon's best distance.
+  Cover run: a disciplined stalker caught in the open runs to his next cover with his weapon up.
 
 Behaviors:
 Push and Pull read who is caught weak in a fight, you or another stalker.

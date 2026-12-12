@@ -2,11 +2,22 @@
 
 at_debug = at_debug or {}
 
-local xlog, tostring, RegisterScriptCallback = xlog, tostring, RegisterScriptCallback
+local xlog, tostring, RegisterScriptCallback, db, IsWeapon, string_format = xlog, tostring, RegisterScriptCallback, db, IsWeapon, string.format
 local log = xlog.get_logger("AlifeTactics", { outfile = "alifetactics.log" })
 local DEBUG_LEVEL = 5
 local _lvl = 0
 local _levels = xlog.get_levels()
+local _move_names, _mental_names
+
+local function _get_move_name(v)
+    if not _move_names then _move_names = { [move.walk] = "walk", [move.run] = "run", [move.stand] = "stand", [move.steal] = "steal" } end
+    return _move_names[v] or tostring(v)
+end
+
+local function _get_mental_name(v)
+    if not _mental_names then _mental_names = { [anim.free] = "free", [anim.danger] = "danger", [anim.panic] = "panic" } end
+    return _mental_names[v] or tostring(v)
+end
 
 --- Re-read the log level and flush mode from MCM - actor first update and every option change.
 function at_debug.update_config()
@@ -49,6 +60,29 @@ end
 --- A value, or "unknown" when nil - never a bare nil in a line.
 function at_debug.show(v)
     return v ~= nil and tostring(v) or "unknown"
+end
+
+--- What a stalker holds, in X-Ray's words: none, item, strapped, unstrapped, or strapping and unstrapping while the weapon changes hands.
+--- The hands are read first, since X-Ray reports empty hands and a weapon that cannot be strapped as unstrapped.
+function at_debug.get_strap_name(npc)
+    local item = npc:active_item()
+    if not item then return "none" end
+    if not IsWeapon(item) then return "item" end
+    if npc:weapon_strapped() then return "strapped" end
+    if npc:weapon_unstrapped() then return "unstrapped" end
+    return npc:is_weapon_going_to_be_strapped(item) and "strapping" or "unstrapping"
+end
+
+--- The body block of a trace line: the state asked, then the pace (applied/requested when they differ), stance, mental state, weapon and script animations.
+function at_debug.format_body(npc)
+    local st = db.storage[npc:id()]
+    local sm = st and st.state_mgr
+    local mt, want = npc:movement_type(), npc:target_movement_type()
+    local pace = _get_move_name(mt)
+    if want ~= mt then pace = pace .. "/" .. _get_move_name(want) end
+    return string_format("state=%s mv=%s body=%s mental=%s wpn=%s anim=%d",
+        sm and tostring(sm.target_state) or "-", pace, npc:body_state() == move.crouch and "crouch" or "stand",
+        _get_mental_name(npc:mental_state()), at_debug.get_strap_name(npc), npc:animation_count())
 end
 
 function on_game_start()

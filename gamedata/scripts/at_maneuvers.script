@@ -667,9 +667,10 @@ local function _trace_end(state, tg, reason)
         local enemy = xcombat.resolve_enemy(state.enemy_id)
         if enemy then need_cleared = _check_maneuver_need(maneuver, npc, enemy, state, tg) == nil end
     end
-    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms need_cleared=%s reenters=%d",
+    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms need_cleared=%s reenters=%d %s",
         show(state.id), show(state.name), show(maneuver and maneuver.name), show(reason),
-        math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, need_cleared), state.reenters or 0)
+        math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, need_cleared), state.reenters or 0,
+        npc and at_debug.format_body(npc) or "-")
 end
 
 local function _stop_maneuver(state, tg, reason)
@@ -692,9 +693,9 @@ end
 local function _trace_begin(npc, state, fire)
     if not at_debug.is_on() then return end
     local maneuver = state.maneuver
-    at_debug.debug("[CMB] begin id=%s name=%s maneuver=%s trigger=%s dest=%s sent=%s fire=%s move=%s",
+    at_debug.debug("[CMB] begin id=%s name=%s maneuver=%s trigger=%s dest=%s sent=%s fire=%s move=%s %s",
         show(state.id), show(state.name), show(maneuver.name), show(state.trigger), show(state.dest),
-        show(state.sent), show(fire), show(maneuver.movement))
+        show(state.sent), show(fire), show(maneuver.movement), at_debug.format_body(npc))
     if state.sent == state.dest then return end
     at_debug.debug("[CMB] dest_substituted id=%s maneuver=%s asked=%s got=%s own=%s",
         show(state.id), show(maneuver.name), show(state.dest), show(state.sent), show(npc:level_vertex_id()))
@@ -852,7 +853,9 @@ local function _update_maneuver(npc, state, tg)
     if xcombat.is_reloading(npc) then return end
     local busy, busy_why = xcombat.is_body_busy(npc)
     if busy then
-        at_debug.debug("[CMB] pause id=%s maneuver=%s why=%s", show(state.id), show(maneuver.name), show(busy_why))
+        if at_debug.is_on() then
+            at_debug.debug("[CMB] pause id=%s maneuver=%s why=%s %s", show(state.id), show(maneuver.name), show(busy_why), at_debug.format_body(npc))
+        end
         return
     end
     local enemy = xcombat.resolve_enemy(state.enemy_id)

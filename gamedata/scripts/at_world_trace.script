@@ -65,6 +65,7 @@ local _hit_at = {}
 local _hit_by = {}
 local _reply = {}
 local _scene_at = {}
+local _scene_pos = {}
 local _scene_dir = vector()
 local _orig_set_state
 local _MOVE
@@ -185,6 +186,8 @@ local function _read_pose(npc, id, tg)
         sub   = xcombat.get_combat_action(npc) or "-",
         drv   = _get_driver(id),
         enemy = be and be:id() or -1,
+        wpn   = at_debug.get_strap_name(npc),
+        body  = npc:body_state() == move.crouch and "crouch" or "stand",
         t     = tg,
     }
 end
@@ -193,6 +196,7 @@ local function _is_pose_same(prev, cur)
     if not prev then return false end
     return prev.state == cur.state and prev.sct == cur.sct and prev.op == cur.op
         and prev.sub == cur.sub and prev.drv == cur.drv and prev.enemy == cur.enemy
+        and prev.wpn == cur.wpn and prev.body == cur.body
 end
 
 local function _log_pose(npc, id, tg)
@@ -201,9 +205,10 @@ local function _log_pose(npc, id, tg)
     local prev = _pose[id]
     if _is_pose_same(prev, cur) then return end
     _pose[id] = cur
-    log.debug("[POSE] id=%d %s dt=%dms state=%s->%s op=%s sub=%s sct=%s drv=%s->%s enemy=%d",
+    log.debug("[POSE] id=%d %s dt=%dms state=%s->%s op=%s sub=%s sct=%s drv=%s->%s enemy=%d wpn=%s->%s body=%s->%s",
         id, npc:name() or "?", prev and (tg - prev.t) or 0,
-        prev and prev.state or "-", cur.state, cur.op, cur.sub, cur.sct, prev and prev.drv or "-", cur.drv, cur.enemy)
+        prev and prev.state or "-", cur.state, cur.op, cur.sub, cur.sct, prev and prev.drv or "-", cur.drv, cur.enemy,
+        prev and prev.wpn or "-", cur.wpn, prev and prev.body or "-", cur.body)
 end
 
 -- Naturalness checks: flag combat behavior that reads as unnatural, one tagged world-log line each.
@@ -545,7 +550,18 @@ local function _update_reply(id, rec, tg)
     _reply[id] = nil
 end
 
--- The scene line: where a fighter stands, whom he fights and how each sees the other, at any distance from the player.
+-- His speed in m/s over the ground since his last scene line, -1 for the first line or after a gap of more than two scene periods.
+local function _get_scene_speed(id, np, tg)
+    local prev = _scene_pos[id]
+    if not prev then prev = { t = 0 } _scene_pos[id] = prev end
+    local dt = tg - prev.t
+    local mps = -1
+    if prev.x and dt > 0 and dt <= 2 * SCENE_MS then mps = math_sqrt((np.x - prev.x) ^ 2 + (np.z - prev.z) ^ 2) * 1000 / dt end
+    prev.x, prev.z, prev.t = np.x, np.z, tg
+    return mps
+end
+
+-- The scene line: where a fighter stands, whom he fights, how each sees the other and what his body does, at any distance from the player.
 -- Each fighter runs on his own SCENE_MS clock, so the lines spread across passes; a record with no enemy costs two table reads.
 local function _log_scene(npc, id, tg)
     if tg < (_scene_at[id] or 0) then return end
@@ -558,13 +574,13 @@ local function _log_scene(npc, id, tg)
     local timer = xprofiler.new_if(_enabled):start()
     local np, ep = npc:position(), enemy:position()
     _scene_dir:set(ep.x - np.x, ep.y - np.y, ep.z - np.z)
-    local line = string_format("[WORLD] scene id=%d %s %s hp=%.2f x=%.1f z=%.1f en=%d %s d=%.1f see=%s seen=%s conc=%s op=%s act=%s drv=%s push=%s pull=%s",
+    local line = string_format("[WORLD] scene id=%d %s %s hp=%.2f x=%.1f z=%.1f en=%d %s d=%.1f see=%s seen=%s conc=%s op=%s act=%s drv=%s push=%s pull=%s %s mps=%.1f",
         id, npc:character_community() or "-", xcombat.get_weapon_kind(npc) or "-", npc.health, np.x, np.z,
         enemy:id(), xcombat.get_weapon_kind(enemy) or "-", math_sqrt(_scene_dir.x * _scene_dir.x + _scene_dir.z * _scene_dir.z),
         xcombat.can_see(npc, enemy) and "y" or "n", xcombat.can_see(enemy, npc) and "y" or "n",
         xcombat.is_concealed(npc:level_vertex_id(), _scene_dir, xcombat.COVER_FLOOR.STRICT) and "y" or "n",
         xcombat.get_operator(npc), xcombat.get_combat_action(npc) or "-", _get_driver(id),
-        tostring(rec.push_cause or "-"), tostring(rec.pull or "-"))
+        tostring(rec.push_cause or "-"), tostring(rec.pull or "-"), at_debug.format_body(npc), _get_scene_speed(id, np, tg))
     timer:stop()
     log.info("%s [%.3fms]", line, timer:get_ms())
 end
@@ -680,6 +696,7 @@ local function _on_unregister(se_obj)
     _hit_at[id] = nil
     _hit_by[id] = nil
     _scene_at[id] = nil
+    _scene_pos[id] = nil
     _reply[id] = nil
 end
 
@@ -936,7 +953,7 @@ local function _apply_enabled()
     _enabled = want
     if _enabled then
         _slide, _watch, _speed = {}, {}, {}
-        _clash, _near_ids, _reply, _scene_at = {}, {}, {}, {}
+        _clash, _near_ids, _reply, _scene_at, _scene_pos = {}, {}, {}, {}, {}
         _speed_ceiling = _speed_ceiling or _compute_ceiling()
         _reset()
         if not _orig_set_state then

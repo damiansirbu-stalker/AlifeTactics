@@ -57,6 +57,7 @@ local defaults = {
     maneuver_pickoff = true,
     conduct_posture  = true,
     conduct_spacing  = true,
+    conduct_cover_run = true,
     push_enabled  = true,
     push_reload   = true,
     push_finisher = true,
@@ -236,6 +237,7 @@ local _key_to_tab = {
     maneuver_pickoff = "combat/maneuvers",
     conduct_posture  = "combat/conduct",
     conduct_spacing  = "combat/conduct",
+    conduct_cover_run = "combat/conduct",
     push_enabled  = "combat/behaviors",
     push_reload   = "combat/behaviors",
     push_finisher = "combat/behaviors",
@@ -518,6 +520,7 @@ function on_mcm_load()
                             { id = "desc", type = "desc", text = "ui_mcm_at_conduct_desc" },
                             { id = "conduct_posture", type = "check", val = 1, def = true, hint = "at_conduct_conduct_posture" },
                             { id = "conduct_spacing", type = "check", val = 1, def = true, hint = "at_conduct_conduct_spacing" },
+                            { id = "conduct_cover_run", type = "check", val = 1, def = true, hint = "at_conduct_conduct_cover_run" },
                         },
                     },
                     {

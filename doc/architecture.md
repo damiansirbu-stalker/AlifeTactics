@@ -101,7 +101,7 @@ tab              page              module                  trigger
 Combat           General           at_faction, at_core     the Intelligence pair; Hit reaction hold on the core loop
                  Maneuvers         at_maneuvers            the core loop
                  Commitment        at_commitment           the action-switch and cover re-pick vetoes, the body-state ask of a sudden attack
-                 Conduct           at_conduct              the body-state and combat-distance asks
+                 Conduct           at_conduct              the body-state and combat-distance asks, the take-cover event
                  Behaviors         at_behaviors            the core loop
 Effectiveness    Accuracy          at_accuracy             the shot dispersion callback
                  Crossfire         at_crossfire            npc_on_before_hit
@@ -393,9 +393,9 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 
 ### Conduct
 
-Does: cover posture and weapon spacing on stalkers the engine drives. It is an Observer on two engine asks that answers one value.
-Changes: the body-state answer, and the combat-distance band.
-Stops: a seized stalker reaches neither callback.
+Does: cover posture, weapon spacing and the pace to cover on stalkers the engine drives. It is an Observer on two engine asks and one engine event.
+Changes: the body-state answer, the combat-distance band, and the movement type of a crossing to cover.
+Stops: a seized stalker reaches none of the callbacks.
 
 ```
 npc_on_combat_set_body_state -> _on_combat_body_state (at_conduct.script)
@@ -404,11 +404,16 @@ npc_on_combat_set_body_state -> _on_combat_body_state (at_conduct.script)
 npc_on_get_min/max_combat_dist (xcombat.on_get_min/max_combat_dist) -> the engine's band answered from xcombat.WEAPON_RANGES
   maximum: his weapon's effective for every armed stalker; minimum: its optimal for a disciplined one, dropped while his Push band is open
   neither ever under the engine's value; then the Push cap and the Pull band apply as overlays
+npc_on_take_cover_destination (xcombat.on_take_cover_destination) -> _on_take_cover_destination, once per new cover point of take_cover
+  a disciplined participant with an enemy selected, the crossing cover_run_min_m or longer, his vertex not concealed toward the enemy (xcombat.is_concealed, LENIENT)
+  -> npc:set_movement_type(move.run); otherwise X-Ray's walk stands
 ```
 
 - The engine refuses a cover past the maximum only when it is farther than he stands, so a 20 m maximum pulled every pick inward. The effective maximum ends that.
 - The minimum refuses only covers closer than he stands, so the disciplined hold their distance and the rest may close in.
 - The posture decision is held because the engine asks several times a second and the crouch line flips.
+- Cover run (`conduct_cover_run`): `take_cover` sets walk when it starts and writes the movement type again only close to the cover (`stalker_combat_actions.cpp`, `CStalkerActionTakeCover::execute`),
+  so a run set at the event holds for the crossing. The weapon stays up. The look-out step keeps X-Ray's pace.
 
 ### Behaviors
 
@@ -766,9 +771,12 @@ Each fix is a locked entry on the Fixes tab.
 Development is dev tooling, off in play. It measures outputs, because an intent field reads as frozen while an animation plays.
 
 - `at_debug`: one logger, the `is_on()` gate, the formatters, the log-level refresh. Code tracing goes to `alifetactics.log`.
+  `format_body` is the body block every trace site shares: the state asked of the state manager, then the pace applied and requested, the stance, the mental state,
+  the weapon in X-Ray's words (`get_strap_name`: none, item, strapped, unstrapped, strapping, unstrapping) and the queued script animations.
+  A maneuver's `[CMB] begin`, `pause` and `end` lines carry it.
 - `at_world_trace`, registered only while its toggle is on, writes `alifetactics_world.log`: body slides and over-speed, combat that reads wrong, the minute report of hit and burst tables,
   and the hit-reply line for a stalker the player hits. It owns the toggle, the timers and the report, and starts and stops `at_world_trace_mutants` with them.
-  Three lines let a reader redraw a fight at any distance from the player: `[WORLD] scene` every 2s per stalker with an enemy (position, enemy, distance, sight both ways, concealment, action, driver),
+  Three lines let a reader redraw a fight at any distance from the player: `[WORLD] scene` every 2s per stalker with an enemy (position, enemy, distance, sight both ways, concealment, action, driver, the body block, his speed since his last line),
   `[WORLD] shot` per landed hit with its shooter, and `[WORLD] kill` per death with its killer.
 - `at_world_trace_mutants` writes the mutant lines to the same log: mutant damage on the player, contact, overshoot and orbit, stuck mutants, and one JUMP line per jump near the player, ours or the engine's.
 - `at_hud`: the debug HUD, two lines per NPC on a shared grid, coloured by the driving system. Mutant rows colour by MCM group and read `at_mutants.get_mutant_record` and `get_driver`.
@@ -792,6 +800,7 @@ set_movement_hold (PR #645)                Hit reaction hold              vanill
 set_vision_speed                           Vision                         vanilla detection
 set_health_restore_boost                   Gear chemical regen            the chemical strength joins DAMAGE_RESIST
 npc_on_combat_set_body_state               Conduct posture                vanilla posture
+npc_on_take_cover_destination              Conduct cover run              probed, X-Ray's walk to cover
 npc_on_combat_set_body_state               Commitment sudden attack       probed, xray's sudden attack runs
 the misfire functor (xr_weapon_jam)        Jamming                        probed, inert
 the monster hook set (xmonster)            Mutants                        probed, inert

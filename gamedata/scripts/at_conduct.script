@@ -1,8 +1,8 @@
---- at_conduct: the Conduct habits (Combat > Conduct) - cover posture and weapon spacing on vanilla-driven NPCs
+--- at_conduct: the Conduct habits (Combat > Conduct) - cover posture, weapon spacing and the cover run on vanilla-driven NPCs
 
 local RegisterScriptCallback = RegisterScriptCallback
-local tostring, time_global = tostring, time_global
-local math_floor, string_gmatch = math.floor, string.gmatch
+local tostring, time_global, vector = tostring, time_global, vector
+local math_floor, math_sqrt, string_gmatch = math.floor, math.sqrt, string.gmatch
 
 local cfg = at_mcm.cfg
 
@@ -14,6 +14,7 @@ local POSTURE_TIERS
 local DECIDE_MS
 local CONDUCT_FLOOR_M
 local SPACING_TTL_MS
+local COVER_RUN_MIN_SQR
 local SPACING_FLUSH_MS = 5000
 
 local CRPOP_WINDOW_MS = 60000
@@ -26,6 +27,7 @@ local _push_max = {}
 local _pull = {}
 local _spacing_counter = { calls = 0, us = 0, last = 0 }
 local _spacing_active = false
+local _cover_run_active = false
 local _crpop = { at = 0, gates = {} }
 
 local function _load_config()
@@ -41,6 +43,8 @@ local function _load_config()
     DECIDE_MS       = read_int("decide_ms", 3000)
     CONDUCT_FLOOR_M = read_int("conduct_floor_m", 20)
     SPACING_TTL_MS  = read_int("spacing_ttl_ms", 5000)
+    local cover_run_min_m = read_int("cover_run_min_m", 4)
+    COVER_RUN_MIN_SQR = cover_run_min_m * cover_run_min_m
     LONG_KINDS      = read_set("posture_kinds", { w_rifle = true, w_sniper = true })
     POSTURE_TIERS   = read_set("posture_tiers", { experienced = true, professional = true,
                                                   veteran = true, expert = true, master = true, legend = true })
@@ -263,6 +267,24 @@ local function _on_cover_changed(npc, cover_pos)
         tostring(pull and pull.min))
 end
 
+-- The cover run: a disciplined stalker runs a crossing of cover_run_min_m or longer when the spot he leaves is open to his enemy; else X-Ray's walk stands.
+local function _on_take_cover_destination(npc, cover_pos, enemy)
+    if not cfg.conduct_cover_run then return end
+    if not (npc and cover_pos and enemy) then return end
+    local id = npc:id()
+    if not _is_disciplined(npc, id) or not at_faction.is_participant(npc) then return end
+    local timer = xprofiler.new_if(at_debug.is_on()):start()
+    local np, ep = npc:position(), enemy:position()
+    local dist_sqr = np:distance_to_sqr(cover_pos)
+    local exposed = dist_sqr >= COVER_RUN_MIN_SQR and not xcombat.is_concealed(npc:level_vertex_id(),
+        vector():set(ep.x - np.x, ep.y - np.y, ep.z - np.z), xcombat.COVER_FLOOR.LENIENT)
+    if exposed then npc:set_movement_type(move.run) end
+    timer:stop()
+    if at_debug.is_on() then
+        at_debug.debug("[CONDUCT] cover_run id=%d dist=%.1f result=%s us=%d", id, math_sqrt(dist_sqr), exposed and "run" or "walk", math_floor(timer:get_us()))
+    end
+end
+
 local function _on_entity_unregister(se_obj)
     if se_obj then
         _decision[se_obj.id] = nil
@@ -275,10 +297,14 @@ end
 
 local function _on_first_update()
     at_debug.update_config()
-    at_debug.info("Conduct initialized (posture=%s spacing=%s)",
-        tostring(cfg.conduct_posture), _spacing_active and tostring(cfg.conduct_spacing) or "INACTIVE")
+    at_debug.info("Conduct initialized (posture=%s spacing=%s cover_run=%s)",
+        tostring(cfg.conduct_posture), _spacing_active and tostring(cfg.conduct_spacing) or "INACTIVE",
+        _cover_run_active and tostring(cfg.conduct_cover_run) or "INACTIVE")
     if not _spacing_active then
         at_debug.info("Weapon spacing INACTIVE: exe lacks the combat-distance asks (#563); engine bands apply")
+    end
+    if not _cover_run_active then
+        at_debug.info("Cover run INACTIVE: exe lacks the take-cover destination event; X-Ray's walk to cover applies")
     end
 end
 
@@ -320,5 +346,6 @@ function on_game_start()
     RegisterScriptCallback("actor_on_first_update",        _on_first_update)
     _spacing_active = xcombat.on_get_min_combat_dist(_on_min_dist)
         and xcombat.on_get_max_combat_dist(_on_max_dist)
+    _cover_run_active = xcombat.on_take_cover_destination(_on_take_cover_destination)
     RegisterScriptCallback("npc_on_best_cover_changed", _on_cover_changed)
 end
