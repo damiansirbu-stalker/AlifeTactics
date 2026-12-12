@@ -1,20 +1,14 @@
+<div align="center">
+
 # AlifeTactics: NPC combat behavior for STALKER Anomaly
 
-X-Ray is strong mechanically, but its enemies fight stereotypically, their actions shuffled and settled by a die roll. AlifeTactics adds the intelligence to choose the action and a per-faction and per-mutant Personality over which action its kind takes.
+<a href="https://github.com/damiansirbu-stalker/AlifeTactics/releases"><img src="https://img.shields.io/github/downloads/damiansirbu-stalker/AlifeTactics/total?label=GitHub&logo=github&labelColor=24292f&color=24292f" alt="GitHub downloads" height="32"></a> <a href="https://www.moddb.com/mods/stalker-anomaly/addons/alifetactics"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fdamiansirbu-stalker.github.io%2FAlifeTactics%2Fmoddb.json&style=flat&cacheSeconds=3600" alt="ModDB downloads" height="32"></a> <a href="https://www.nexusmods.com/stalkeranomaly/mods/121"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fdamiansirbu-stalker.github.io%2FAlifeTactics%2Fnexus.json&style=flat&cacheSeconds=3600" alt="Nexus Mods downloads" height="32"></a>
 
-A complete combat system. It keeps X-Ray's GOAP planner and drives it, replacing no vanilla file.
-GOAP control: a bounded full takeover with six maneuvers, a planner veto, cover posture and spacing.
-Battle mechanics: per-rank dispersion, aim, lead, burst, sight, sound, healing, jamming, ammo, artefacts and optics, on stalkers and mutants, from the items they actually carry.
+<a href="https://discord.gg/c4RuJNs"><img src="https://img.shields.io/badge/Anomaly_Discord-5865f2?logo=discord&logoColor=white" alt="Anomaly Discord" height="32"></a> <a href="https://github.com/damiansirbu-stalker/AlifeTactics/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/damiansirbu-stalker/AlifeTactics/ci.yml?label=tests&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyBmaWxsPSJ3aGl0ZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiI%2BPHBhdGggZD0iTTUgNS43ODJWMi41aC0uMjVhLjc1Ljc1IDAgMCAxIDAtMS41aDYuNWEuNzUuNzUgMCAwIDEgMCAxLjVIMTF2My4yODJsMy42NjYgNS43NkMxNS42MTkgMTMuMDQgMTQuNTQzIDE1IDEyLjc2NyAxNUgzLjIzM2MtMS43NzYgMC0yLjg1Mi0xLjk2LTEuODk5LTMuNDU4Wm0tMi40IDYuNTY1YS43NS43NSAwIDAgMCAuNjMzIDEuMTUzaDkuNTM0YS43NS43NSAwIDAgMCAuNjMzLTEuMTUzTDEyLjIyNSAxMC41aC04LjQ1Wk05LjUgMi41aC0zVjZjMCAuMTQzLS4wNC4yODMtLjExNy40MDNMNC43MyA5aDYuNTRMOS42MTcgNi40MDNBLjc0Ni43NDYgMCAwIDEgOS41IDZaIi8%2BPC9zdmc%2B" alt="Tests" height="32"></a> <a href="https://damiansirbu-stalker.github.io/AlifeTactics/"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fdamiansirbu-stalker.github.io%2FAlifeTactics%2Fbadge.json&label=health&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyBmaWxsPSJ3aGl0ZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiI%2BPHBhdGggZD0iTTYgMmMuMzA2IDAgLjU4Mi4xODcuNjk2LjQ3MUwxMCAxMC43MzFsMS4zMDQtMy4yNkEuNzUxLjc1MSAwIDAgMSAxMiA3aDMuMjVhLjc1Ljc1IDAgMCAxIDAgMS41aC0yLjc0MmwtMS44MTIgNC41MjhhLjc1MS43NTEgMCAwIDEtMS4zOTIgMEw2IDQuNzcgNC42OTYgOC4wM0EuNzUuNzUgMCAwIDEgNCA4LjVILjc1YS43NS43NSAwIDAgMSAwLTEuNWgyLjc0MmwxLjgxMi00LjUyOUEuNzUxLjc1MSAwIDAgMSA2IDJaIi8%2BPC9zdmc%2B" alt="Health" height="32"></a>
 
-[![ModDB](https://img.shields.io/badge/ModDB-c8102e)](https://www.moddb.com/mods/stalker-anomaly/addons/alifetactics) [![Nexus Mods](https://img.shields.io/badge/Nexus_Mods-da8e35)](https://www.nexusmods.com/stalkeranomaly/mods/121) [![Releases](https://img.shields.io/badge/Releases-24292f?logo=github&logoColor=white)](https://github.com/damiansirbu-stalker/AlifeTactics/releases)
+</div>
 
-
-
-[![Bugs, suggestions](https://img.shields.io/badge/Bugs%2C_suggestions-24292f?logo=github&logoColor=white)](https://github.com/damiansirbu-stalker/AlifeTactics/issues) [![Anomaly Discord](https://img.shields.io/badge/Anomaly_Discord-5865f2?logo=discord&logoColor=white)](https://discord.gg/c4RuJNs) [![Ko-fi](https://img.shields.io/badge/Ko--fi-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/damiansirbu)
-
-[![ci](https://github.com/damiansirbu-stalker/AlifeTactics/actions/workflows/ci.yml/badge.svg)](https://github.com/damiansirbu-stalker/AlifeTactics/actions/workflows/ci.yml) [![Project Health](https://img.shields.io/badge/project_health-dashboard-00ced1)](https://damiansirbu-stalker.github.io/AlifeTactics/)
-
-Requires: Anomaly 1.5.3, modded exes (themrdemonized or AOEngine), [xlibs](https://www.moddb.com/mods/stalker-anomaly/addons/xlibs-1001), MCM. Exact versions in [readme.txt](doc/readme.txt).
+Everyone wants to live. Tactical combat and mutant AI for STALKER Anomaly, driving X-Ray's GOAP planner, not replacing it. NPCs read the fight and self-preserve: counterflank, take cover, kite, liquidate, per faction, with accuracy, perception, stealth, looted AP ammo and gear, realistic, emergent, engine-native.
 
 ## Documentation
 
@@ -23,17 +17,4 @@ Requires: Anomaly 1.5.3, modded exes (themrdemonized or AOEngine), [xlibs](https
 - [manifesto.md](doc/manifesto.md) - the design and its sources
 - [architecture.md](doc/architecture.md) - the system's architecture, for modders and agents
 
-## My work
-
-- Alife mods: [AlifePlus](https://www.moddb.com/mods/stalker-anomaly/addons/alifeplus-v1-0-01) · [AlifeTactics](https://www.moddb.com/mods/stalker-anomaly/addons/alifetactics) · [AlifeBalance](https://www.moddb.com/mods/stalker-anomaly/addons/alifebalance) · [AlifeGuard](https://www.moddb.com/mods/stalker-anomaly/addons/alifeguard-1001)
-- Diegetic mods: [DiegeticControl](https://www.moddb.com/mods/stalker-anomaly/addons/diegeticcontrol) · DiegeticAmbience · DiegeticDread
-- Tools: [JitProfiler](https://www.moddb.com/mods/stalker-anomaly/addons/jitprofiler)
-- Libraries: [xlibs](https://www.moddb.com/mods/stalker-anomaly/addons/xlibs-1001)
-- Engines: [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith/pulls?q=is%3Apr+author%3Adamiansirbu+is%3Amerged) · [OpenXRay](https://github.com/OpenXRay/xray-16/pulls?q=is%3Apr+author%3Adamiansirbu+is%3Amerged) · [IX-Ray](https://github.com/ixray-team/ixray-1.6-stcop/commits/develop?author=damiansirbu)
-- Dependents: [COMPASS](https://github.com/Crimento/COMPASS) · [Nemesis Spawn System](https://github.com/SirEndet/Nemesis-Spawn-System) · [Word of Mouth](https://www.moddb.com/mods/stalker-anomaly/addons/word-of-mouth)
-- Integrations: [Warfare (erepb)](https://www.moddb.com/mods/stalker-anomaly/addons/warfare-alife-overhaul-new) · [Homestead](https://www.moddb.com/mods/stalker-anomaly/addons/homestead-stalker-settlement-builder) · [Stealth Overhaul](https://github.com/Alex-leon1594/Stealth_Overhaul_Reworked) · [TALKER](https://www.moddb.com/mods/stalker-anomaly/addons/talker-ai-powered-npc-dialogue-beta) · [Factions of the Zone](https://github.com/devinhorowitz/factionsofthezone) · [Anomaly Radios Extended](https://www.moddb.com/mods/stalker-anomaly/addons/anomaly-radios-extended-full-remaster-152)
-- Collaborations: [xAGNA](https://www.moddb.com/mods/stalker-anomaly/addons/xagna)
-
-## License
-
-PolyForm Perimeter License. See [LICENSE](LICENSE).
+Support the work: [Ko-fi](https://ko-fi.com/damiansirbu)
