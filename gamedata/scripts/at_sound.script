@@ -155,11 +155,8 @@ local function _iterate_movement(tg)
     if rain and rain > 0 then radius = radius * (1.0 - RAIN_CUT * rain) end
     local radius_sqr = radius * radius
     local actor_pos = db.actor:position()
-    for i = 1, #db.OnlineStalkers do
-        local id = db.OnlineStalkers[i]
-        local st = db.storage[id]
-        local npc = st and st.object
-        if npc and IsStalker(npc) and xcreature.is_actor_enemy(npc) and actor_pos:distance_to_sqr(npc:position()) <= radius_sqr
+    for _, npc in xcreature.iterate_online_stalkers() do
+        if xcreature.is_actor_enemy(npc) and actor_pos:distance_to_sqr(npc:position()) <= radius_sqr
             and xr_combat_ignore.is_enemy(npc, db.actor, true) then
             _try_alert(npc, AC_ID, actor_pos, "step", strength, REALERT_MS)
         end
@@ -272,10 +269,9 @@ end
 --- The nearest stalker a knife swing could have been meant for, or nil.
 local function _find_swing_target(actor_pos)
     local best, best_sqr = nil, KNIFE_MISS_M * KNIFE_MISS_M
-    for i = 1, #db.OnlineStalkers do
-        local st = db.storage[db.OnlineStalkers[i]]
-        local sqr = _get_swing_dist_sqr(st and st.object, actor_pos, best_sqr)
-        if sqr then best, best_sqr = st.object, sqr end
+    for _, npc in xcreature.iterate_online_stalkers() do
+        local sqr = _get_swing_dist_sqr(npc, actor_pos, best_sqr)
+        if sqr then best, best_sqr = npc, sqr end
     end
     return best
 end

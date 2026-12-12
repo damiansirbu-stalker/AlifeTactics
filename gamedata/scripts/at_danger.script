@@ -1100,14 +1100,9 @@ local function _rx_ff_check_all_in_los(self)
 		self.st.friend_id = AC_ID
 		return true
 	end
-	local online = db.OnlineStalkers
-	if not online then return false end
 	local sid = self.object:id()
-	for i = 1, #online do
-		local id = online[i]
-		local st = id ~= sid and db.storage[id]
-		local friend = st and st.object
-		if friend and IsStalker(friend) and self:check_in_los(friend, be, be_pos) == true then
+	for id, friend in xcreature.iterate_online_stalkers() do
+		if id ~= sid and self:check_in_los(friend, be, be_pos) == true then
 			self.st.friend_id = id
 			return true
 		end

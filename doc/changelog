@@ -25,6 +25,8 @@
   Perception
     Sound
       - Fixed Movement noise and Handling noise alerting a stalker who is set to leave you alone, as in a peace zone or after a bribe.
+      - Fixed Attempted murder on the modded exes from 2026-12-03. The game lists the player among the online stalkers there.
+        A missed knife swing was aimed at the player, and the stalker in front of you never noticed it.
     Danger
       - Added Emission override. During an emission or a psi storm a calm stalker stays put after a noise, a hit or a nearby bullet, and Distant hits is off. A separate toggle, default on.
       - Calm stalkers now hold their post through a fight they only hear and react once they perceive the danger, as in vanilla. Your noise and gunfire alert them as before.
@@ -45,6 +47,7 @@
 
   Development
     - Added 3 world trace lines that redraw a fight at any distance: each fighter every 2 seconds, each hit with its shooter, each death with its killer.
+    - Fixed the world trace filling the game log with errors on the modded exes from 2026-12-03, where it read the player as a stalker.
     - Moved the mutant lines of the world trace into a separate module. The console call for the mutant hits count moved with them.
     - The debug HUD shows a sneak attack on the stalker's row for 4 seconds: Sneak attack while one runs, Sneak attack refused with its reason otherwise.
 

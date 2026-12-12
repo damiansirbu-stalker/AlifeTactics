@@ -592,9 +592,7 @@ local function _run_monitor()
     if not ac then return false end
     local ap, tg = ac:position(), time_global()
     for k in pairs(_near_ids) do _near_ids[k] = nil end
-    for i = 1, #db.OnlineStalkers do
-        local id = db.OnlineStalkers[i]
-        local npc = xobject.get_go(id)
+    for id, npc in xcreature.iterate_online_stalkers() do
         _log_scene(npc, id, tg)
         _update_npc(npc, ap, tg)
     end
