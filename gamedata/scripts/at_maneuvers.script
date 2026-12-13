@@ -327,15 +327,19 @@ local flee = {
             return nil
         end
         if memo.faction == nil then memo.faction = xcreature.get_community(npc) end
-        local base = xsmart.find_friendly_base(memo.faction, memo.npc_pos,
-            { level_id = xlevel.get_actor_level(), away_from_pos = memo.staged_pos or memo.enemy_pos, min_distance = FLEE_BASE_MIN_DIST_M })
-        if base then
-            if at_debug.is_on() then at_debug.debug("[CMB] can_flee id=%s name=%s path=base", show(state.id), show(state.name)) end
-            local vid = base.m_level_vertex_id
-            if not vid or vid >= INVALID_LEVEL_VERTEX_ID then vid = level.vertex_id(base.position) end
+        local np, tp = memo.npc_pos, memo.staged_pos or memo.enemy_pos
+        local away_x, away_z = np.x - tp.x, np.z - tp.z
+        local smart = xsmart.find_smart(np, { level_id = xlevel.get_actor_level(), min_distance = FLEE_BASE_MIN_DIST_M, filter = function(candidate)
+            local sp = candidate.position
+            return (sp.x - np.x) * away_x + (sp.z - np.z) * away_z > 0 and not xsmart.has_enemy_squad(candidate.id, memo.faction)
+        end })
+        if smart then
+            if at_debug.is_on() then at_debug.debug("[CMB] can_flee id=%s name=%s path=smart dest=%s", show(state.id), show(state.name), show(smart:name())) end
+            local vid = smart.m_level_vertex_id
+            if not vid or vid >= INVALID_LEVEL_VERTEX_ID then vid = level.vertex_id(smart.position) end
             return vid
         end
-        if at_debug.is_on() then at_debug.debug("[CMB] can_flee id=%s name=%s path=no_base", show(state.id), show(state.name)) end
+        if at_debug.is_on() then at_debug.debug("[CMB] can_flee id=%s name=%s path=no_smart", show(state.id), show(state.name)) end
         return nil
     end,
 }

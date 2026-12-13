@@ -321,8 +321,8 @@ end    (run_maneuver -> _try_end_maneuver): check_end, arrival or the cap; a los
 maneuver      need                                            destination                          fire; move     ends on
 counterflank  the player close, the committed target farther  holds, aims at the player            FIRE; STILL    the cap
 reload_cover  reloading, a watcher has him in sight           nearest hiding cover                 READY; RUN     arrival, reload done
-flee          hurt, a threat in reach, the last man,          a far friendly base, away from       STOW; RUN      arrival or the cap
-              not under fire; on its 1 - Intelligence check   the threat
+flee          hurt, a threat in reach, the last man,          a far smart with no enemy squad,     STOW; RUN      arrival or the cap
+              not under fire; on its 1 - Intelligence check   away from the threat
 retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
 kite          a threat too_close: inside his weapon minimum   a clear lane back past his minimum   FIRE; WALK     arrival or the cap
 outrange      the enemy outranged him: inside the enemy's     concealed cover past the enemy's     FIRE; WALK     arrival or the cap

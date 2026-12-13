@@ -47,9 +47,9 @@ pickoff_targeted_deg = 10  ; pickoff declines (and an open hold ends) while his 
 maneuver_max_ms = 8000     ; stuck cap - a committed maneuver hands back after this even if it never arrives; kite and outrange take only a cover or lane his backward walk covers within it
 pickoff_hold_ms = 8000     ; pickoff is a deliberate-fire hold (ends_on=time)
 counterflank_max_ms = 3000 ; counterflank is a hold: the turn makes the actor seen, the engine's selection flips
-flee_max_ms     = 20000    ; flee is a rout (ends_on=arrival); a rout to a far base needs a longer cap
+flee_max_ms     = 20000    ; flee is a rout (ends_on=arrival); a rout to a far smart needs a longer cap
 flee_min_dist_m = 5        ; flee only when the enemy is at least this far - nobody turns their back point-blank (0 = off)
-flee_base_min_dist_m = 100 ; flee only to a friendly base at least this far away - a real rout, not a near hop
+flee_base_min_dist_m = 100 ; flee only to a smart at least this far away, behind him and free of enemy squads - a real rout, not a near hop
 
 ; Kite walks back to the weapon minimum (xcombat.WEAPON_RANGES) plus this margin, so one enemy step does not re-open it; outrange goes back past the enemy's effective distance by the same margin, to concealed cover when one is in walking range.
 kite_clear_m = 2

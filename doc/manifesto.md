@@ -129,7 +129,7 @@ Each move answers one real problem, and it ends when the problem does.
 - Outrange: when the enemy's weapon wins up close, the stalker walks back out of its reach, to cover when one is near, still firing, if the enemy is not closing faster than he can back away.
 - Retreat: a hurt stalker on an exposed spot gives ground to the best cover behind him.
 - Pickoff: a stalker who outranges his enemy in a standoff plants and takes aimed single shots.
-- Flee: the last man of a broken squad routs to a friendly base, as long as his faction routs at all.
+- Flee: the last man of a broken squad routs away from the fight, as long as his faction routs at all.
 
 Maneuvers run in every stalker fight near you, yours and theirs.
 A shared budget keeps a mass battle from turning into a flood of moves.
