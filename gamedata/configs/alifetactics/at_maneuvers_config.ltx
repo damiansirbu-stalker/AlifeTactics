@@ -38,15 +38,14 @@ retreat_cover_near_m = 10  ; retreat cover search: near radius first (xray engin
 retreat_cover_far_m  = 30  ; ... then far on a miss (xray g_ai_cover_search_far_radius); growing the radius defeats the 1s best_cover inertia cache
 retreat_cover_max_m  = 200 ; disengage band max_enemy_distance - a retreat breaks contact, so far cover is allowed (Rulix wounded uses 200)
 retreat_lane_m       = 8   ; give-ground fallback lane length when no concealed cover exists (reuses the kite fan geometry)
-reload_cover_near_m  = 5   ; get_quick_cover near radius: a near concealed node that breaks the watcher's line
-reload_cover_far_m   = 10  ; get_quick_cover far radius on a near miss (quick cover escalates 5 -> 10)
+reload_cover_near_m  = 5   ; find_any_cover near radius: a near concealed node that breaks the watcher's line
+reload_cover_far_m   = 10  ; find_any_cover far radius on a near miss (quick cover escalates 5 -> 10)
 under_fire_ms   = 2000     ; flee and pickoff decline while a hit landed or a shot was perceived within this window
 reload_cover_cone_deg = 60 ; reload_cover fires when a watching threat faces the reloader within this cone with a clear shot line
 reload_stale_ms = 6000     ; a reload start-edge older than this is stale (the stop edge is best-effort)
 pickoff_targeted_deg = 10  ; pickoff declines (and an open hold ends) while his target's aim is within this many degrees with a clear line
-maneuver_max_ms = 8000     ; stuck cap - a committed maneuver hands back after this even if it never arrives; kite and outrange take only a cover or lane his backward walk covers within it
-pickoff_hold_ms = 8000     ; pickoff is a deliberate-fire hold (ends_on=time)
-counterflank_max_ms = 3000 ; counterflank is a hold: the turn makes the actor seen, the engine's selection flips
+maneuver_max_ms = 8000     ; the one safety cap: a maneuver ends when its condition ends, and this hands him back if it never does; kite and outrange take only a cover or lane his backward walk covers within it
+counterflank_turned_deg = 80 ; counterflank's turn is done once the player is within this many degrees of his facing: half the stalker's eye_fov 160 (m_stalker.ltx:402)
 flee_max_ms     = 20000    ; flee is a rout (ends_on=arrival); a rout to a far smart needs a longer cap
 flee_min_dist_m = 5        ; flee only when the enemy is at least this far - nobody turns their back point-blank (0 = off)
 flee_base_min_dist_m = 100 ; flee only to a smart at least this far away, behind him and free of enemy squads - a real rout, not a near hop

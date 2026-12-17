@@ -7,12 +7,14 @@ function get_catalog(fn, read_int)
             name             = "counterflank",
             toggle           = "maneuver_counterflank",
             vs_actor         = true,
+            holds            = true,
             evaluate         = fn.counterflank.evaluate,
             find_destination = fn.counterflank.find_destination,
             execute          = fn.execute_state,
+            check_end        = fn.counterflank.check_end,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL,
             ends_on          = "time",
-            timeout          = read_int("counterflank_max_ms", 3000),
+            timeout          = read_int("maneuver_max_ms", 8000),
         },
         {
             name             = "reload_cover",
@@ -69,6 +71,7 @@ function get_catalog(fn, read_int)
         {
             name             = "pickoff",
             toggle           = "maneuver_pickoff",
+            holds            = true,
             need_recheck     = false,
             evaluate         = fn.pickoff.evaluate,
             find_destination = fn.pickoff.find_destination,
@@ -76,7 +79,7 @@ function get_catalog(fn, read_int)
             check_end        = fn.pickoff.check_end,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL,
             ends_on          = "time",
-            timeout          = read_int("pickoff_hold_ms", 8000),
+            timeout          = read_int("maneuver_max_ms", 8000),
         },
     }
 end

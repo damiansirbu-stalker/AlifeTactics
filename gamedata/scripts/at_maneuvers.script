@@ -2,7 +2,7 @@
 
 local IsStalker, time_global, tostring, pairs = IsStalker, time_global, tostring, pairs
 local math_floor, math_random, RegisterScriptCallback, AC_ID = math.floor, math.random, RegisterScriptCallback, AC_ID
-local string_match, string_find, tonumber = string.match, string.find, tonumber
+local string_match, string_find, string_format, tonumber = string.match, string.find, string.format, tonumber
 local math_sqrt, vector, table_concat, ini_sys = math.sqrt, vector, table.concat, ini_sys
 
 local cfg = at_mcm.cfg
@@ -29,7 +29,7 @@ local HURT_FRAC, STALL_MS, STALL_MOVE_SQR, STALL_CLOSE_M
 local KITE_ARC_DEG, KITE_SPREAD_DEG, KITE_CLEAR_M, LANE_MAX_S
 local FLEE_MIN_DIST_M, FLEE_BASE_MIN_DIST_M, UNDER_FIRE_MS
 local RETREAT_COVER_NEAR_M, RETREAT_COVER_FAR_M, RETREAT_COVER_MAX_M, RETREAT_LANE_M, RELOAD_COVER_NEAR_M, RELOAD_COVER_FAR_M
-local COUNTERFLANK_ACTOR_DIST_SQR, PICKOFF_TARGETED_DEG
+local COUNTERFLANK_ACTOR_DIST_SQR, PICKOFF_TARGETED_DEG, PIVOT_TURNED_DEG
 local REPEAT_LIMIT, RELOAD_STALE_MS, RELOAD_COVER_CONE_DEG, CANDIDATES
 local WINDOW_LIMIT, WINDOW_LIMIT_SEC
 
@@ -198,10 +198,29 @@ local function _set_staged_threat(memo, obj, dist)
     memo.staged, memo.staged_pos, memo.staged_dist = obj, obj:position(), dist
 end
 
+-- Pickoff's safe shot: he sees the enemy, no fire comes at him, the enemy does not aim at him. Each failure names the reason it ends on.
 local function _check_pickoff_block(npc, enemy, state, tg)
+    if not xcombat.can_see(npc, enemy) then return "unseen" end
     if _is_under_fire(npc, enemy, state, tg) then return "under_fire" end
     if xcombat.is_in_sight(enemy, npc, PICKOFF_TARGETED_DEG) then return "targeted" end
     return nil
+end
+
+-- Pivot's turn is done once the player is inside his field of view and one update check has passed for X-Ray to register the sight.
+local function _has_turned(npc, enemy, state, tg)
+    if not xcombat.is_facing(npc, enemy:position(), PIVOT_TURNED_DEG) then
+        state.turned_at = nil
+        return false
+    end
+    if not state.turned_at then state.turned_at = tg end
+    return (tg - state.turned_at) >= UPDATE_PERIOD_MS
+end
+
+-- X-Ray reconsiders its target only once the current one leaves his sight (enemy_manager.cpp:398-438), so an old target still in view keeps it.
+local function _is_old_target_seen(npc, state)
+    if state.best_enemy_id == AC_ID then return false end
+    local old = state.best_enemy_id and xcombat.resolve_enemy(state.best_enemy_id)
+    return old ~= nil and xcombat.can_see(npc, old)
 end
 
 local function _trace_retreat(state, path, vid, ep, npc_dist)
@@ -261,6 +280,15 @@ local counterflank = {
         if at_debug.is_on() then at_debug.debug("[CMB] can_counterflank id=%s name=%s path=taken", show(state.id), show(state.name)) end
         return npc:level_vertex_id()
     end,
+
+    -- Its condition ends when X-Ray targets the player; once turned, an unseen player or a still-seen old target means it cannot end it.
+    check_end = function(npc, enemy, state, tg)
+        if state.best_enemy_id == AC_ID then return "switched" end
+        if not enemy or not _has_turned(npc, enemy, state, tg) then return nil end
+        if not xcombat.can_see(npc, enemy) then return "player_unseen" end
+        if _is_old_target_seen(npc, state) then return "old_target_seen" end
+        return nil
+    end,
 }
 
 -- Reload cover's need: a fresh reload edge and a threat with him in its sight cone; reaching cover breaks the sight and clears it.
@@ -281,7 +309,7 @@ local reload_cover = {
             if at_debug.is_on() then at_debug.debug("[CMB] can_reload_cover id=%s name=%s path=not_reloading cover=-", show(state.id), show(state.name)) end
             return nil
         end
-        local vid = xcombat.get_quick_cover(npc, memo.staged_pos, { radius = RELOAD_COVER_NEAR_M, radius_far = RELOAD_COVER_FAR_M, owner_id = state.id })
+        local vid = xcombat.find_any_cover(npc, memo.staged_pos, { radius = RELOAD_COVER_NEAR_M, radius_far = RELOAD_COVER_FAR_M, owner_id = state.id })
         if not vid then
             if at_debug.is_on() then at_debug.debug("[CMB] can_reload_cover id=%s name=%s path=no_cover cover=-", show(state.id), show(state.name)) end
             return nil
@@ -344,7 +372,7 @@ local flee = {
     end,
 }
 
--- Retreat's need: hurt, with an in-reach threat his vertex is not concealed from at the STRICT floor get_best_cover picks by.
+-- Retreat's need: hurt, with an in-reach threat his vertex is not concealed from at the STRICT floor find_good_cover picks by.
 local retreat = {
     evaluate = function(npc, _enemy, state, _tg, memo)
         if memo.hurt == nil then memo.hurt = xcombat.get_health_frac(npc) < HURT_FRAC end
@@ -363,7 +391,7 @@ local retreat = {
     find_destination = function(npc, _enemy, state, _tg, memo)
         local ep = memo.staged_pos or memo.enemy_pos
         local away_dist = memo.staged_dist or state.dist
-        local vid = xcombat.get_best_cover(npc, ep, {
+        local vid = xcombat.find_good_cover(npc, ep, {
             radius = RETREAT_COVER_NEAR_M, radius_far = RETREAT_COVER_FAR_M,
             max_dist = RETREAT_COVER_MAX_M, give_ground = away_dist, owner_id = state.id,
         })
@@ -427,7 +455,7 @@ local outrange = {
             return nil
         end
         local goal_m = xcombat.get_weapon_range(memo.enemy_kind).effective + KITE_CLEAR_M
-        local vid = xcombat.get_best_cover(npc, memo.staged_pos, {
+        local vid = xcombat.find_good_cover(npc, memo.staged_pos, {
             radius = speed * LANE_MAX_S, give_ground = goal_m, max_dist = xcombat.get_weapon_range(memo.kind).effective, owner_id = state.id,
         })
         local vp = vid and level.vertex_position(vid)
@@ -531,8 +559,9 @@ local function _format_maneuver_trace(maneuver, situation, stage)
 end
 
 -- Stuck guard: the same situation picked repeat_limit times within 2 m means the last maneuver changed nothing; vanilla keeps him until the world changes.
-local function _check_repeat_limit(state, situation, npc_pos)
-    if REPEAT_LIMIT <= 0 then return false end
+-- A maneuver that holds in place (holds = true in its entry) never moves him by design, so the guard does not count it; the loop guard still bounds it.
+local function _check_repeat_limit(state, maneuver, situation, npc_pos)
+    if REPEAT_LIMIT <= 0 or maneuver.holds then return false end
     local stuck = state.repeat_situation == situation and state.repeat_pos ~= nil
         and xmath.get_flat_dist(npc_pos, state.repeat_pos) <= REPEAT_MOVE_SQR
     if stuck then
@@ -628,7 +657,7 @@ local function _select_maneuver(npc, enemy, state, tg)
         state.walk_us = math_floor(walk_timer:get_us())
     end
     if not spent_vid then return nil end
-    if _check_repeat_limit(state, spent_situation, memo.npc_pos) then
+    if _check_repeat_limit(state, spent_maneuver, spent_situation, memo.npc_pos) then
         if state.cover_lvid then
             xcombat.release_cover(state.cover_lvid, state.id)
             state.cover_lvid = nil
@@ -663,25 +692,35 @@ local function _format_cleared_label(maneuver, need_cleared)
     return flag(need_cleared)
 end
 
+-- For an end whose need still stands: the threat it names, whether that is the committed enemy, and his spot's openness toward that enemy.
+local function _format_exposure(npc, enemy, state, need_cleared)
+    if need_cleared ~= false then return "still=-" end
+    local staged = state.memo and state.memo.staged
+    local np, ep = npc:position(), enemy:position()
+    local dir, lvid = vector():set(ep.x - np.x, ep.y - np.y, ep.z - np.z), npc:level_vertex_id()
+    return string_format("still=%s same=%s stand=%.2f crouch=%.2f", show(staged and staged:id()), flag(staged ~= nil and staged:id() == state.enemy_id),
+        xcombat.get_stand_openness(lvid, dir), xcombat.get_crouch_openness(lvid, dir))
+end
+
 local function _trace_end(state, tg, reason)
     local maneuver = state.maneuver
     local npc = xobject.get_go(state.id)
+    local enemy = npc and xcombat.resolve_enemy(state.enemy_id)
     local need_cleared
-    if maneuver and maneuver.need_recheck ~= false and state.trigger and npc then
-        local enemy = xcombat.resolve_enemy(state.enemy_id)
-        if enemy then need_cleared = _check_maneuver_need(maneuver, npc, enemy, state, tg) == nil end
+    if maneuver and maneuver.need_recheck ~= false and state.trigger and enemy then
+        need_cleared = _check_maneuver_need(maneuver, npc, enemy, state, tg) == nil
     end
-    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms need_cleared=%s reenters=%d %s",
+    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms need_cleared=%s reenters=%d %s %s",
         show(state.id), show(state.name), show(maneuver and maneuver.name), show(reason),
         math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, need_cleared), state.reenters or 0,
-        npc and at_debug.format_body(npc) or "-")
+        _format_exposure(npc, enemy, state, need_cleared), npc and at_debug.format_body(npc) or "-")
 end
 
 local function _stop_maneuver(state, tg, reason)
     if at_debug.is_on() then _trace_end(state, tg, reason) end
     state.reenters, state.granted_at, state.released_at = nil, nil, nil
     state.target_seen, state.target_at, state.sent = nil, nil, nil
-    state.escape_warned = nil
+    state.escape_warned, state.turned_at = nil, nil
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
     _clear_gate(state)
@@ -991,6 +1030,7 @@ local function _load_config()
     local counterflank_dist_m    = read_float("counterflank_actor_dist_m",  5)
     COUNTERFLANK_ACTOR_DIST_SQR  = counterflank_dist_m * counterflank_dist_m
     PICKOFF_TARGETED_DEG = read_float("pickoff_targeted_deg", 10)
+    PIVOT_TURNED_DEG     = read_float("counterflank_turned_deg", 80)
     RELOAD_COVER_CONE_DEG = read_float("reload_cover_cone_deg", 60)
     REPEAT_LIMIT        = read_int("repeat_limit", 3)
     WINDOW_LIMIT        = read_int("window_limit", 4)

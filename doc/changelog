@@ -14,6 +14,11 @@
       - Fixed Flee. A fleeing stalker ran at his normal pace with his weapon in his hands.
         He now slings a rifle, shotgun or submachine gun onto his back and sprints. A pistol stays in his hand while he sprints.
       - Changed Flee to run to any location behind him that no enemy squad holds. He no longer needs a friendly base in reach to flee.
+      - Changed Reload Cover to run to cover facing the enemy. He used to keep whatever he had looked at last, often nothing.
+      - Changed Pickoff to end once he loses sight of his enemy. A stalker kept aiming single shots at a spot for 8 seconds after the enemy had gone out of view.
+      - Changed Counterflank to end as soon as the stalker targets the player, or once he has turned and cannot see the player or still sees his old enemy. It used to hold him for a fixed 3 seconds, staring at a wall when the player was behind one.
+      - Changed Kite to start at the new weapon minimums: sniper 15 m, rifle 8 m, SMG 5 m, pistol 4 m, shotgun 3 m. A sniper used to back away from anyone within 20 m, and a shotgunner never did.
+      - Fixed the stuck guard suspending Pickoff and Counterflank. Both stand in place by design, and the guard read that as a maneuver that achieved nothing.
     Commitment
       - Added Sneak attack. A stalker whose enemy did not see him walked straight at that enemy, from any distance and again after each maneuver.
         He now does it only at the start of a fight, from close by and behind the enemy's back, crouched all the way, and gives it up when he is hit. Otherwise he takes cover. A separate toggle, default on.
@@ -50,6 +55,7 @@
 
   Development
     - Added 3 world trace lines that redraw a fight at any distance: each fighter every 2 seconds, each hit with its shooter, each death with its killer.
+    - Added to the maneuver trace, for a maneuver that ends with its problem unsolved, which enemy still has the stalker and how well his spot hides him standing and crouched.
     - Fixed the world trace filling the game log with errors on the modded exes from 2026-12-03, where it read the player as a stalker.
     - Moved the mutant lines of the world trace into a separate module. The console call for the mutant hits count moved with them.
     - The debug HUD shows a sneak attack on the stalker's row for 4 seconds: Sneak attack while one runs, Sneak attack refused with its reason otherwise.

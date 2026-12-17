@@ -66,6 +66,7 @@ skill scaling      none, gated by is_participant        the accuracy, aim, visio
 
 ## Principles
 
+- Everyone wants to live. Every decision tilts the fight in his favour: it lengthens his time to live, shortens his enemy's, or both.
 - Compose, do not replace. A system attaches by a callback, a function patch, a DLTX overlay, a scheme patch or the takeover. A file override does not ship.
 - Engine first. Where Lua cannot reach a C++ decision point, the hook goes into the demonized build first and the mod consumes it second.
   A hook is probed at load, and its feature goes inert with an INACTIVE line when the hook is absent. Hooks below lists each one.
@@ -246,6 +247,23 @@ seize     188347 true    apply_takeover_block makes the blocked actions unselect
 release   188347 false   vanilla resumes from where the stalker stands
 ```
 
+When each side runs, X-Ray's clock against ours:
+
+```
+X-Ray, every 100-250 ms per creature: CGameObject::shedule_Update
+  -> CScriptBinder::shedule_Update, before Think
+       stalker: motivator_binder:update -> the state manager's update, under the takeover only its end action fires -> npc_on_update
+       mutant:  generic_object_binder:update -> monster_on_update -> at_mutants: contact lane every update, beat every 600 ms
+  -> Think
+       stalker: CPlanner::update -> solve: the last plan's properties re-read, ours (state.gate) among them, and a changed one replans
+                -> on a new plan head: finalize the old action, initialize the new -> execute the current action, ours empty
+                -> movement update: the destination, pace and stance written to him take effect
+       mutant:  memory, squad -> FSM: StateMan->update selects and executes a state
+AlifeTactics, one time event every 200 ms: at_core._run_monitor over every stalker record
+  not seized: every 600 ms a maneuver may be picked -> state.gate up -> his next Think initializes our action -> _start_maneuver
+  seized:     every 200 ms execute re-applies the body, check_end may drop state.gate -> his next Think finalizes it -> _on_release
+```
+
 - `initialize` clears animations, sets path, direction and danger mental state, registers in combat, then calls `SPEC.on_begin`.
 - `apply_takeover_block` blocks the vanilla combat, danger and cover planners and the monolith, zombied, camper and facer sub-schemes (`xgraft.get_blocked_planners`).
   It runs on each seize, per NPC, because a world property added twice to one action throws (`condition_state_inline.h`, `CConditionState::add_condition`).
@@ -253,7 +271,9 @@ release   188347 false   vanilla resumes from where the stalker stands
 
 ## Rules and invariants
 
+- A maneuver or behavior that neither lengthens his time to live nor shortens his enemy's does not ship.
 - A maneuver clears the need that started it. A need the maneuver cannot clear picks the same maneuver again, and the stalker loops on it. The `need_cleared=` field of the `[CMB] end` trace checks it.
+  When the need still stands, the line names the threat (`still=`), whether it is the committed enemy (`same=`), and his spot's openness toward that enemy (`stand=`, `crouch=`).
 - Gates are named, not inline: `_can_<action>(obj)` for engine state, `_check_<action>_block(...)` for the business gate, `_try_<action>` for one block check then the act.
   Intelligence is a named roll, `at_faction.check_intelligence` and `_check_intelligence` in `at_mutants`. Repertoire and cooldowns are filtered before a `_try_` runs.
 - Each `_npc_states` field has one writer.
@@ -319,7 +339,8 @@ end    (run_maneuver -> _try_end_maneuver): check_end, arrival or the cap; a los
 
 ```
 maneuver      need                                            destination                          fire; move     ends on
-counterflank  the player close, the committed target farther  holds, aims at the player            FIRE; STILL    the cap
+counterflank  the player close, the committed target farther  holds, aims at the player            FIRE; STILL    X-Ray targets the player; once turned,
+                                                                                                                  the player unseen or the old target seen
 reload_cover  reloading, a watcher has him in sight           nearest hiding cover                 READY; RUN     arrival, reload done
 flee          hurt, a threat in reach, the last man,          a far smart with no enemy squad,     STOW; RUN      arrival or the cap
               not under fire; on its 1 - Intelligence check   away from the threat
@@ -329,15 +350,18 @@ outrange      the enemy outranged him: inside the enemy's     concealed cover pa
               effective, whose reach x 1.2 stays short of     effective, else a clear lane to it,
               his optimal                                     unless the enemy closes faster than
                                                               or as fast as his backward walk
-pickoff       stalled, and he outranges the enemy             holds                                single; STILL  the cap, or back in the enemy's reach
+pickoff       stalled, and he outranges the enemy             holds                                single; STILL  the safe shot gone: unseen, under fire,
+                                                                                                                  targeted, or back in the enemy's reach
 ```
+
+Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is one safety cap for all but flee (`flee_max_ms`).
 
 The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two maneuvers answer the same need.
 - Kite and outrange share `_find_back_lane`. It takes only a lane his backward walk covers within the cap, `danger_stand_walk_backward` of his movement section times `maneuver_max_ms`,
   since a lane cut short leaves the need standing. Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
   The lane comes from `xcombat.find_back_lane`: straight back, then 45 and 90 degrees to each side, each heading at the length that ends at the maneuver's distance,
   and only an end past its line, that distance less `kite_clear_m`, is taken.
-- Outrange goes back past the enemy's effective distance by `kite_clear_m`, where its need ends, and no farther. It is refused while the enemy closes faster than the backward walk, and a missing speed sample passes. It first asks `xcombat.get_best_cover` for concealed cover at least that far
+- Outrange goes back past the enemy's effective distance by `kite_clear_m`, where its need ends, and no farther. It is refused while the enemy closes faster than the backward walk, and a missing speed sample passes. It first asks `xcombat.find_good_cover` for concealed cover at least that far
   from the enemy, within the radius his backward walk covers in the cap and inside his own effective range, reserves it, and falls back to the lane.
 - Outrange reads the enemy's closing speed from `_update_closing_speed`: his step between two selections along the line from where he stood to the stalker, so a sideways step reads 0. Only the selection samples it.
 
@@ -347,7 +371,7 @@ One maneuver end to end, `reload_cover`:
 xcombat.on_reload_start -> at_core._on_reload_start: state.reloading, state.reload_at
 core loop -> try_maneuver -> _try_begin_maneuver -> _check_seize_block -> _select_maneuver, an Intelligence pass
   _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload, the closest threat sees him (xcombat.is_in_sight) -> the staged threat
-  reload_cover.find_destination: xcombat.is_reloading -> xcombat.get_quick_cover away from the staged threat
+  reload_cover.find_destination: xcombat.is_reloading -> xcombat.find_any_cover away from the staged threat
 _try_seize: an impose start -> apply_takeover_block -> state.gate true -> the graft's initialize -> _start_maneuver
 run_maneuver -> _update_maneuver: apply_state re-applies READY, STAND, RUN toward the cover
 run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcombat.on_reload_stop clears state.reloading, or the cap
@@ -356,12 +380,13 @@ run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcomb
 
 - Counterflank applies to a stalker fighting someone else. The other maneuvers apply per faction through the repertoire.
 - Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading and watched".
-- Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.get_best_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
+- Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
 - The committed target is the staged id. Update and end resolve it and do not read best_enemy again. A dead or despawned target ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
+- A maneuver with the weapon up faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher. Only flee, weapon down, faces its path.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
   A stalker outside a maneuver passes through unchanged.
-- The stuck guard (`_check_repeat_limit`) refuses the same situation picked again in place. The loop guard (`_check_window_limit`) refuses a maneuver a stalker started too often, wherever he stands.
+- The stuck guard (`_check_repeat_limit`) refuses the same situation picked again in place. It skips a maneuver whose entry says `holds` (counterflank, pickoff), since standing in place is what it does. The loop guard (`_check_window_limit`) refuses a maneuver a stalker started too often, wherever he stands.
 
 ### Commitment
 
