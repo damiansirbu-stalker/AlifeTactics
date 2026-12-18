@@ -356,13 +356,18 @@ pickoff       stalled, and he outranges the enemy             holds             
 
 Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is one safety cap for all but flee (`flee_max_ms`).
 
+Every moving maneuver searches only what he can reach, since a destination cut short leaves the need standing (`_get_reach_m`):
+- reach = the speed of the maneuver's pace facing the enemy, its slowest direction (`xcombat.get_move_speed`, `danger_stand_walk_backward` or `_run_backward`), x its time budget (`reach_ms`, else its cap), x the share kept for the route;
+- `reach_straight_frac` 0.9 for a lane checked straight by a ray, `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend;
+- reload cover's budget is the reload, `reload_cover_reach_ms`; retreat's and reload cover's radii are held inside the reach (`_bound_radius`); flee is outside the rule until its redesign.
+
 The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two maneuvers answer the same need.
-- Kite and outrange share `_find_back_lane`. It takes only a lane his backward walk covers within the cap, `danger_stand_walk_backward` of his movement section times `maneuver_max_ms`,
-  since a lane cut short leaves the need standing. Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
+- Kite and outrange share `_find_back_lane`. It takes only a lane whose line, the goal less `kite_clear_m`, lies inside his straight reach.
+  Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
   The lane comes from `xcombat.find_back_lane`: straight back, then 45 and 90 degrees to each side, each heading at the length that ends at the maneuver's distance,
   and only an end past its line, that distance less `kite_clear_m`, is taken.
 - Outrange goes back past the enemy's effective distance by `kite_clear_m`, where its need ends, and no farther. It is refused while the enemy closes faster than the backward walk, and a missing speed sample passes. It first asks `xcombat.find_good_cover` for concealed cover at least that far
-  from the enemy, within the radius his backward walk covers in the cap and inside his own effective range, reserves it, and falls back to the lane.
+  from the enemy, within his path reach and inside his own effective range, reserves it, and falls back to the lane.
 - Outrange reads the enemy's closing speed from `_update_closing_speed`: his step between two selections along the line from where he stood to the stalker, so a sideways step reads 0. Only the selection samples it.
 
 One maneuver end to end, `reload_cover`:

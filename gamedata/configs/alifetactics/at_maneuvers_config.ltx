@@ -44,7 +44,10 @@ under_fire_ms   = 2000     ; flee and pickoff decline while a hit landed or a sh
 reload_cover_cone_deg = 60 ; reload_cover fires when a watching threat faces the reloader within this cone with a clear shot line
 reload_stale_ms = 6000     ; a reload start-edge older than this is stale (the stop edge is best-effort)
 pickoff_targeted_deg = 10  ; pickoff declines (and an open hold ends) while his target's aim is within this many degrees with a clear line
-maneuver_max_ms = 8000     ; the one safety cap: a maneuver ends when its condition ends, and this hands him back if it never does; kite and outrange take only a cover or lane his backward walk covers within it
+maneuver_max_ms = 8000     ; the one safety cap: a maneuver ends when its condition ends, and this hands him back if it never does
+reach_straight_frac = 0.9  ; reach on a lane checked straight: 9 in 10 long arrived lanes ran at 90% or more of the table speed (alifetactics.log 2026-12-10 to 12-14, 82 lanes)
+reach_path_frac = 0.7      ; reach on an X-Ray path to a cover, which may bend; provisional until an arena counts retreat's move_m against its time
+reload_cover_reach_ms = 3000 ; reload cover searches only what he reaches while the reload lasts: median 3.1 s over 4528 reloads in a fight
 counterflank_turned_deg = 80 ; counterflank's turn is done once the player is within this many degrees of his facing: half the stalker's eye_fov 160 (m_stalker.ltx:402)
 flee_max_ms     = 20000    ; flee is a rout (ends_on=arrival); a rout to a far smart needs a longer cap
 flee_min_dist_m = 5        ; flee only when the enemy is at least this far - nobody turns their back point-blank (0 = off)

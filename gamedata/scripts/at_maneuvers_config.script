@@ -26,6 +26,7 @@ function get_catalog(fn, read_int)
             fire             = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN,
             ends_on          = "arrival",
             timeout          = read_int("maneuver_max_ms", 8000),
+            reach_ms         = read_int("reload_cover_reach_ms", 3000),
         },
         {
             name             = "flee",
