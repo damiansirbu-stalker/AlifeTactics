@@ -273,7 +273,7 @@ AlifeTactics, one time event every 200 ms: at_core._run_monitor over every stalk
 
 - A maneuver or behavior that neither lengthens his time to live nor shortens his enemy's does not ship.
 - A maneuver clears the need that started it. A need the maneuver cannot clear picks the same maneuver again, and the stalker loops on it. The `need_cleared=` field of the `[CMB] end` trace checks it.
-  When the need still stands, the line names the threat (`still=`), whether it is the committed enemy (`same=`), and his spot's openness toward that enemy (`stand=`, `crouch=`).
+  When the need still stands, the line names the threat (`still=`), whether it is the committed enemy (`same=`), and his spot's openness toward the committed enemy (`stand=`, `crouch=`).
 - Gates are named, not inline: `_can_<action>(obj)` for engine state, `_check_<action>_block(...)` for the business gate, `_try_<action>` for one block check then the act.
   Intelligence is a named roll, `at_faction.check_intelligence` and `_check_intelligence` in `at_mutants`. Repertoire and cooldowns are filtered before a `_try_` runs.
 - Each `_npc_states` field has one writer.
@@ -341,7 +341,7 @@ end    (run_maneuver -> _try_end_maneuver): check_end, arrival or the cap; a los
 maneuver      need                                            destination                          fire; move     ends on
 counterflank  the player close, the committed target farther  holds, aims at the player            FIRE; STILL    X-Ray targets the player; once turned,
                                                                                                                   the player unseen or the old target seen
-reload_cover  reloading, a watcher has him in sight           nearest hiding cover                 READY; RUN     arrival, reload done
+reload_cover  reloading, a watcher has him in sight           any cover in reach, away from him    READY; RUN     arrival, reload done
 flee          hurt, a threat in reach, the last man,          a far smart with no enemy squad,     STOW; RUN      arrival or the cap
               not under fire; on its 1 - Intelligence check   away from the threat
 retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
@@ -357,12 +357,14 @@ pickoff       stalled, and he outranges the enemy             holds             
 Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is one safety cap for all but flee (`flee_max_ms`).
 
 Every moving maneuver searches only what he can reach, since a destination cut short leaves the need standing (`_get_reach_m`):
-- reach = the speed of the maneuver's pace facing the enemy, its slowest direction (`xcombat.get_move_speed`, `danger_stand_walk_backward` or `_run_backward`), x its time budget (`reach_ms`, else its cap), x the share kept for the route;
-- `reach_straight_frac` 0.9 for a lane checked straight by a ray, `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend;
-- reload cover's budget is the reload, `reload_cover_reach_ms`; retreat's and reload cover's radii are held inside the reach (`_bound_radius`); flee is outside the rule until its redesign.
+- Reach is the pace's speed, times the time budget, times the share kept for the route.
+- The pace's speed is the least of its backward and sideways keys facing the enemy, since the legs turn to match the path (`_get_pace_speed`, `xcombat.get_move_speed`).
+- The time budget is `reach_ms`, else the cap. Reload cover's budget is the reload, `reload_cover_reach_ms`.
+- The share is `reach_straight_frac` 0.9 for a lane checked straight by a ray, and `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend.
+- Retreat's and reload cover's radii and retreat's lane are held inside the reach (`_compute_radius`). Flee is outside the rule until its redesign.
 
 The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two maneuvers answer the same need.
-- Kite and outrange share `_find_back_lane`. It takes only a lane whose line, the goal less `kite_clear_m`, lies inside his straight reach.
+- Kite and outrange share `_find_back_lane`. It takes only a lane xlibs can find inside his straight reach, aimed at the goal, then halfway to the line, the goal less `kite_clear_m`.
   Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
   The lane comes from `xcombat.find_back_lane`: straight back, then 45 and 90 degrees to each side, each heading at the length that ends at the maneuver's distance,
   and only an end past its line, that distance less `kite_clear_m`, is taken.
@@ -386,7 +388,8 @@ run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcomb
 - Counterflank applies to a stalker fighting someone else. The other maneuvers apply per faction through the repertoire.
 - Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading and watched".
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
-- The committed target is the staged id. Update and end resolve it and do not read best_enemy again. A dead or despawned target ends the maneuver.
+- The committed target is the staged id. Update and end resolve it and do not read best_enemy again.
+  Pivot's end alone reads the target X-Ray holds now (`_get_xray_target_id`). A dead or despawned target ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
 - A maneuver with the weapon up faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher. Only flee, weapon down, faces its path.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
@@ -456,7 +459,7 @@ at_core loop -> at_behaviors.update_npc per record
 Push (_update_push_npc): in the gate radius, a human target, push in the repertoire, the press cooldown spent, a participant
   cause: is_enemy_vulnerable (push_reload) or the target weak with hysteresis (push_finisher)
   check the compose bucket -> Intelligence (a miss stamps the press cooldown) -> writes -> the first write spends the start
-  FIRE: the queue raised inside his weapon's optimal, the cadence inside its effective; BAND: a closer cover maximum, never under his weapon minimum,
+  FIRE: the queue raised inside his weapon's optimal, the cadence inside its effective; BAND: a closer cover maximum, never under his weapon minimum or X-Ray's 3 m cover floor,
   on an advantage (bleeding, back turned, himself healthy); capped at push_window_max_ms
 Pull (_try_open_pull, _update_pull_npc): pull in the repertoire, reloading or hurt after a recent hit, the target strong
   check the compose bucket -> Intelligence (a miss stamps the pull cooldown) -> spend the start -> at_conduct.set_pull_band, held a minimum window

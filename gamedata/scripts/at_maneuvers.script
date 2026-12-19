@@ -37,8 +37,8 @@ local _queue_band_by_kind = {}
 local _window_limit_by_maneuver = {}
 -- The shared catalog-order scratch the filter fills and the selection shuffles (the walk is synchronous, one NPC at a time).
 local _order = {}
--- The movement table key of each pace facing the enemy, its slowest direction since the legs may turn sideways or back; built at load.
-local _pace_key = {}
+-- The movement table keys of each pace facing the enemy, backward and sideways, since the legs may turn either way; built at load.
+local _pace_keys = {}
 local _pickoff_band
 local _orig_get_queue_params
 local BEGIN_CHECK, UPDATE_CHECK, END_CHECK
@@ -121,11 +121,22 @@ local function _get_threats(npc, state, memo)
     return list
 end
 
+-- His speed for a pace facing the enemy: the least of its backward and sideways keys his table has; nil when it has none.
+local function _get_pace_speed(npc, movement)
+    local keys = _pace_keys[movement]
+    if not keys then return nil end
+    local least
+    for i = 1, #keys do
+        local speed = xcombat.get_move_speed(npc, keys[i])
+        if speed and (not least or speed < least) then least = speed end
+    end
+    return least
+end
+
 -- His reach in metres for a maneuver: the table speed of its pace x its time budget (reach_ms, else its cap) x the share kept for the route.
 -- The share is REACH_STRAIGHT_FRAC for a lane checked straight by a ray and REACH_PATH_FRAC for an X-Ray path to a cover; nil without a speed.
 local function _get_reach_m(npc, maneuver, frac)
-    local key = _pace_key[maneuver.movement]
-    local speed = key and xcombat.get_move_speed(npc, key)
+    local speed = _get_pace_speed(npc, maneuver.movement)
     if not speed then return nil end
     return speed * (maneuver.reach_ms or maneuver.timeout) / 1000 * frac
 end
@@ -158,11 +169,11 @@ local function _trace_back_lane(state, memo, maneuver_name, goal_m, vp, result)
 end
 
 -- A clear lane back from the staged threat that ends past the maneuver's line, goal_m less the kite_clear_m margin, aimed at goal_m; or nil.
--- Refused when the line lies past his straight reach, since a lane cut short leaves the need standing (architecture.md, Rules and invariants).
+-- Refused when even xlibs' halfway aim, goal_m less half the margin, lies past his straight reach, since a lane cut short leaves the need standing.
 local function _find_back_lane(npc, state, memo, goal_m, maneuver_name, refused)
     local reach = _get_reach_m(npc, memo.maneuver, REACH_STRAIGHT_FRAC)
     memo.reach_m = reach
-    if not reach or goal_m - KITE_CLEAR_M - memo.staged_dist > reach then
+    if not reach or goal_m - KITE_CLEAR_M / 2 - memo.staged_dist > reach then
         _trace_back_lane(state, memo, maneuver_name, goal_m, nil, reach and "far" or "no_speed")
         return nil
     end
@@ -218,10 +229,17 @@ local function _has_turned(npc, enemy, state, tg)
     return (tg - state.turned_at) >= UPDATE_PERIOD_MS
 end
 
--- X-Ray reconsiders its target only once the current one leaves his sight (enemy_manager.cpp:398-438), so an old target still in view keeps it.
-local function _is_old_target_seen(npc, state)
-    if state.best_enemy_id == AC_ID then return false end
-    local old = state.best_enemy_id and xcombat.resolve_enemy(state.best_enemy_id)
+-- X-Ray's own target now, read live: Pivot's end is X-Ray's choice, and the loop's copy is up to 600 ms old.
+local function _get_xray_target_id(npc)
+    local target = xcombat.get_best_enemy(npc)
+    return target and target:id()
+end
+
+-- X-Ray picks again when its target is dead, no longer an enemy, a wounded stalker or out of his sight, or after an enemy hit him (enemy_manager.cpp:404-438).
+-- So an old target still in his view keeps X-Ray's choice, and Pivot cannot end its condition.
+local function _is_old_target_seen(npc, target_id)
+    if not target_id or target_id == AC_ID then return false end
+    local old = xcombat.resolve_enemy(target_id)
     return old ~= nil and xcombat.can_see(npc, old)
 end
 
@@ -290,15 +308,16 @@ local counterflank = {
 
     -- Its condition ends when X-Ray targets the player; once turned, an unseen player or a still-seen old target means it cannot end it.
     check_end = function(npc, enemy, state, tg)
-        if state.best_enemy_id == AC_ID then return "switched" end
+        local target_id = _get_xray_target_id(npc)
+        if target_id == AC_ID then return "switched" end
         if not enemy or not _has_turned(npc, enemy, state, tg) then return nil end
         if not xcombat.can_see(npc, enemy) then return "player_unseen" end
-        if _is_old_target_seen(npc, state) then return "old_target_seen" end
+        if _is_old_target_seen(npc, target_id) then return "old_target_seen" end
         return nil
     end,
 }
 
--- Reload cover's need: a fresh reload edge and a threat with him in its sight cone; reaching cover breaks the sight and clears it.
+-- Reload cover's need: a fresh reload edge and a threat with him in its sight cone; it ends when the reload ends, at any cover away from that threat.
 local reload_cover = {
     evaluate = function(npc, _enemy, state, tg, memo)
         if not state.reloading then return nil end
@@ -318,7 +337,8 @@ local reload_cover = {
         end
         local reach = _get_reach_m(npc, memo.maneuver, REACH_PATH_FRAC)
         local vid = xcombat.find_any_cover(npc, memo.staged_pos, {
-            radius = _compute_radius(RELOAD_COVER_NEAR_M, reach), radius_far = _compute_radius(RELOAD_COVER_FAR_M, reach), owner_id = state.id,
+            radius = _compute_radius(RELOAD_COVER_NEAR_M, reach), radius_far = _compute_radius(RELOAD_COVER_FAR_M, reach),
+            give_ground = memo.staged_dist, owner_id = state.id,
         })
         if not vid then
             if at_debug.is_on() then at_debug.debug("[CMB] can_reload_cover id=%s name=%s path=no_cover cover=-", show(state.id), show(state.name)) end
@@ -461,8 +481,7 @@ local outrange = {
 
     find_destination = function(npc, _enemy, state, _tg, memo)
         local closing = memo.closing_mps
-        local key = _pace_key[memo.maneuver.movement]
-        local speed = key and xcombat.get_move_speed(npc, key)
+        local speed = _get_pace_speed(npc, memo.maneuver.movement)
         if not speed or (closing and closing >= speed) then
             if at_debug.is_on() then at_debug.debug("[CMB] can_outrange id=%s name=%s dist=%.1f closing=%s result=%s",
                 show(state.id), show(state.name), state.dist, show(closing), speed and "closing" or "no_speed") end
@@ -1035,7 +1054,10 @@ local function _load_config()
     KITE_CLEAR_M    = read_float("kite_clear_m",  2)
     REACH_STRAIGHT_FRAC = read_float("reach_straight_frac", 0.9)
     REACH_PATH_FRAC     = read_float("reach_path_frac",     0.7)
-    _pace_key = { [xcombat.WALK] = "danger_stand_walk_backward", [xcombat.RUN] = "danger_stand_run_backward" }
+    _pace_keys = {
+        [xcombat.WALK] = { "danger_stand_walk_backward", "danger_stand_walk_left", "danger_stand_walk_right" },
+        [xcombat.RUN]  = { "danger_stand_run_backward",  "danger_stand_run_left",  "danger_stand_run_right"  },
+    }
     RETREAT_COVER_NEAR_M = read_float("retreat_cover_near_m", 10)
     RETREAT_COVER_FAR_M  = read_float("retreat_cover_far_m",  30)
     RETREAT_COVER_MAX_M  = read_float("retreat_cover_max_m",  200)

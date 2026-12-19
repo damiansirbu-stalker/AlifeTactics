@@ -17,8 +17,11 @@
       - Changed Reload Cover to run to cover facing the enemy. He used to keep whatever he had looked at last, often nothing.
       - Changed Pickoff to end once he loses sight of his enemy. A stalker kept aiming single shots at a spot for 8 seconds after the enemy had gone out of view.
       - Changed Counterflank to end as soon as the stalker targets the player, or once he has turned and cannot see the player or still sees his old enemy. It used to hold him for a fixed 3 seconds, staring at a wall when the player was behind one.
-      - Changed Kite to start at the new weapon minimums: sniper 15 m, rifle 8 m, SMG 5 m, pistol 4 m, shotgun 3 m. A sniper used to back away from anyone within 20 m, and a shotgunner never did.
+      - Changed the weapon minimums to sniper 15 m, rifle 8 m, SMG 5 m, pistol 4 m, shotgun 3 m. A sniper used to kite away from anyone within 20 m, and a shotgunner never did.
+        A rifleman now kites at 5 to 8 m. Outrange now takes a sniper 15 to 20 m from a pistol or SMG holder.
       - Changed Retreat and Reload Cover to look only for cover he can reach in time. Retreat searched up to 30 m and often ran out of its 8 seconds halfway, still in the open. Reload Cover now searches only as far as he gets while the reload lasts.
+        Every moving maneuver plans on his slowest speed facing the enemy, backward or sideways, since his legs turn to match his path.
+      - Changed Reload Cover to take only a cover at least as far from the man watching him as he stands. It could send him toward that man.
       - Fixed the stuck guard suspending Pickoff and Counterflank. Both stand in place by design, and the guard read that as a maneuver that achieved nothing.
     Commitment
       - Added Sneak attack. A stalker whose enemy did not see him walked straight at that enemy, from any distance and again after each maneuver.
@@ -31,6 +34,8 @@
     Behaviors
       - Changed the Push to press by the attacker's weapon: hard inside its best distance, faster bursts out to its effective range.
       - Changed the Pull to fall back to between the stalker's best distance and his weapon's effective range.
+      - Fixed the Push sending a stalker to cover almost on top of his enemy. Its closer cover stops at his weapon's minimum, 8 m for a rifleman, and never under 3 m.
+        Under 3 m X-Ray swapped the 2 limits of its cover search.
   Perception
     Sound
       - Fixed Movement noise and Handling noise alerting a stalker who is set to leave you alone, as in a peace zone or after a bribe.

@@ -14,6 +14,8 @@ local PULL_WEAK_EXIT = 0.10
 local FIRE_CLOSE = "close"
 local PUSH_CAUSE_WEAK = "weak"
 local PUSH_STOP_CAP = "cap"
+-- X-Ray's floor on a cover's distance from the enemy (MIN_SUITABLE_ENEMY_DISTANCE, ai_stalker_cover.cpp:29); a cap under it is swapped with the minimum.
+local XRAY_COVER_MIN_M = 3
 
 local HIT_FIGHT_MS
 local PUSH_SIZE_K, PUSH_INTERVAL_K, PUSH_PRESS_COOLDOWN_MS
@@ -113,6 +115,7 @@ end
 local function _write_push_band(state, advantage, dist, cause, range)
     local band = dist * PUSH_BAND_K
     if band < range.min then band = range.min end
+    if band < XRAY_COVER_MIN_M then band = XRAY_COVER_MIN_M end
     at_conduct.set_push_max(state.id, band)
     state.push_band = band
     state.push_advantage = advantage
