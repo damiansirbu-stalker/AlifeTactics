@@ -184,19 +184,20 @@ local function _on_reload_stop(npc)
     state.reloading = nil
 end
 
--- Teardown: one owner, fixed sequence - maneuvers, behaviors, the index, the record.
+-- Teardown: one owner, fixed sequence - maneuvers, behaviors, the index, the record. npc is nil for an offline unregister.
+local function _remove_record(npc, state, why)
+    local id, now = state.id, time_global()
+    at_maneuvers.clear_npc(npc, state, why, now)
+    at_behaviors.clear_npc(npc, state, why, now)
+    _remove_edge(state)
+    _best_enemy_of[id] = nil
+    _npc_states[id] = nil
+end
+
 local function _on_net_destroy(npc)
     if not npc then return end
-    local id = npc:id()
-    local state = _npc_states[id]
-    if state then
-        local now = time_global()
-        at_maneuvers.clear_npc(npc, state, "destroy", now)
-        at_behaviors.clear_npc(npc, state, "destroy", now)
-        _remove_edge(state)
-        _best_enemy_of[id] = nil
-        _npc_states[id] = nil
-    end
+    local state = _npc_states[npc:id()]
+    if state then _remove_record(npc, state, "destroy") end
     xgraft.release_takeover(npc)
 end
 
@@ -204,15 +205,7 @@ local function _on_entity_unregister(se_obj)
     if not se_obj then return end
     local id = se_obj.id
     local state = _npc_states[id]
-    if state then
-        local npc = xobject.get_go(id)
-        local now = time_global()
-        at_maneuvers.clear_npc(npc, state, "unregister", now)
-        at_behaviors.clear_npc(npc, state, "unregister", now)
-        _remove_edge(state)
-        _best_enemy_of[id] = nil
-        _npc_states[id] = nil
-    end
+    if state then _remove_record(xobject.get_go(id), state, "unregister") end
     xgraft.release_takeover_id(id)
 end
 
@@ -244,8 +237,7 @@ local function _on_first_update()
     _best_enemy_of = {}
     for _, state in pairs(_npc_states) do state.best_enemy_id, state.best_enemy_at = nil, nil end
     if _starts then _starts:clear() end
-    at_debug.update_config()
-    _apply_enabled()
+    _on_option_change()
 end
 
 --- True while the bucket's start budget has room in the current window (0 = no limit).

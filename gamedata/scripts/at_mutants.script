@@ -990,16 +990,22 @@ local function _select_move(mob, rec, now, count)
     end
 end
 
+-- Stop the burer's pushed gravi force and clear its release time.
+local function _stop_gravity(mob, rec)
+    xmonster.set_burer_gravi_force(mob, false)
+    rec.gravity_release = 0
+end
+
+-- Stop the forced cloak, handing visibility back to the engine, and clear its window.
+local function _stop_cloak(mob, rec)
+    xmonster.force_visibility_state(mob, -1)
+    rec.cloak_until = 0
+end
+
 -- The no-enemy reset: release what the fight held and drop the per-engagement state.
 local function _reset_fight(mob, rec)
-    if rec.gravity_release > 0 then
-        xmonster.set_burer_gravi_force(mob, false)
-        rec.gravity_release = 0
-    end
-    if rec.cloak_until > 0 then
-        xmonster.force_visibility_state(mob, -1)
-        rec.cloak_until = 0
-    end
+    if rec.gravity_release > 0 then _stop_gravity(mob, rec) end
+    if rec.cloak_until > 0 then _stop_cloak(mob, rec) end
     rec.driver = "-"
     rec.gate = nil
     rec.dist = nil
@@ -1015,14 +1021,8 @@ local _gate_probe = {}
 local function _update_mutant(mob, rec, now)
     rec.tick_now = now
     rec.seen_ms = now
-    if rec.gravity_release > 0 and now >= rec.gravity_release then
-        xmonster.set_burer_gravi_force(mob, false)
-        rec.gravity_release = 0
-    end
-    if rec.cloak_until > 0 and now >= rec.cloak_until then
-        xmonster.force_visibility_state(mob, -1)
-        rec.cloak_until = 0
-    end
+    if rec.gravity_release > 0 and now >= rec.gravity_release then _stop_gravity(mob, rec) end
+    if rec.cloak_until > 0 and now >= rec.cloak_until then _stop_cloak(mob, rec) end
     if rec.flee_until > 0 and now >= rec.flee_until then
         rec.flee_until = 0
         _flee_recs[rec.id] = nil
@@ -1210,8 +1210,8 @@ end
 local function _release_mutant(rec)
     local mob = xobject.get_go(rec.id)
     if not mob then return end
-    if rec.gravity_release > 0 then xmonster.set_burer_gravi_force(mob, false) end
-    if rec.cloak_until > 0 then xmonster.force_visibility_state(mob, -1) end
+    if rec.gravity_release > 0 then _stop_gravity(mob, rec) end
+    if rec.cloak_until > 0 then _stop_cloak(mob, rec) end
     if rec.aim_restore then _set_jump_flags(mob, rec, { auto_aim_factor = rec.aim_basis }) end
     _clear_backstrike(mob, rec)
 end
