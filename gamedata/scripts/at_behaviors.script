@@ -52,6 +52,12 @@ local function _get_actor()
     return db.actor
 end
 
+-- His distance to the player for a restore line, -1 when either is gone.
+local function _compute_actor_dist(npc)
+    local actor = _get_actor()
+    return (npc and actor) and npc:position():distance_to(actor:position()) or -1
+end
+
 -- The best-enemy fact resolved to a live object, actor included; nil when none or he is gone.
 local function _get_target(state)
     local id = state.best_enemy_id
@@ -79,10 +85,8 @@ local function _clear_push_npc(npc, state, why, _tg)
     end
     if state.push_band then at_conduct.clear_push_max(state.id) end
     if at_debug.is_on() then
-        local actor = _get_actor()
-        local dist_close = (npc and actor) and npc:position():distance_to(actor:position()) or -1
         at_debug.debug("[PUSH] restore id=%s why=%s d=%.1f->%.1fm fire=%s band=%s",
-            show(state.id), show(why), state.push_dist or -1, dist_close,
+            show(state.id), show(why), state.push_dist or -1, _compute_actor_dist(npc),
             show(state.push_fire), show(state.push_band))
     end
     state.push_fire, state.push_band, state.push_dist, state.push_advantage = nil, nil, nil, nil
@@ -224,10 +228,8 @@ local function _clear_pull_npc(npc, state, why, tg)
     at_conduct.clear_pull_band(state.id)
     state.pull_until = tg + PULL_COOLDOWN_MS
     if at_debug.is_on() then
-        local actor = _get_actor()
-        local dist_close = (npc and actor) and npc:position():distance_to(actor:position()) or -1
         at_debug.debug("[PULL] restore id=%s why=%s d=%.1f->%.1fm cause=%s",
-            show(state.id), show(why), state.pull_dist or -1, dist_close, show(state.pull))
+            show(state.id), show(why), state.pull_dist or -1, _compute_actor_dist(npc), show(state.pull))
     end
     state.pull, state.pull_at, state.pull_dist = nil, nil, nil
 end

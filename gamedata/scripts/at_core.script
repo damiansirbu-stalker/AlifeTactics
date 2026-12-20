@@ -309,18 +309,13 @@ end
 function is_enemy_vulnerable(enemy, asker)
     if not enemy then return false end
     if is_enemy_back_turned(enemy, asker) then return true, "back_turned" end
-    if enemy:id() == AC_ID then
-        local term = xcombat.get_block_reason(enemy)
-        if term then return true, term end
-        if xcombat.is_actor_sprinting() then return true, "sprinting" end
-        if xcombat.is_actor_climbing() then return true, "climbing" end
-        return false
-    end
-    if IsStalker(enemy) then
-        local term = xcombat.get_block_reason(enemy)
-        if term then return true, term end
-        return xcombat.is_body_busy(enemy)
-    end
+    local is_actor = enemy:id() == AC_ID
+    if not (is_actor or IsStalker(enemy)) then return false end
+    local term = xcombat.get_block_reason(enemy)
+    if term then return true, term end
+    if not is_actor then return xcombat.is_body_busy(enemy) end
+    if xcombat.is_actor_sprinting() then return true, "sprinting" end
+    if xcombat.is_actor_climbing() then return true, "climbing" end
     return false
 end
 

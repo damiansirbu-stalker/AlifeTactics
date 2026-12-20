@@ -11,7 +11,6 @@ local show, flag = at_debug.show, at_debug.format_flag
 local LTX_PATH    = "alifetactics\\at_maneuvers_config.ltx"
 local LTX_SECTION = "at_maneuvers"
 
-local MANEUVER_CAP_MS = 8000
 local HOLD_WINDOW_MS = 2000
 local QUEUE_KINDS = { "w_pistol", "w_shotgun", "w_rifle", "w_smg", "w_sniper" }
 local REPEAT_MOVE_M   = 2
@@ -23,7 +22,7 @@ local RANGE_TOO_CLOSE, RANGE_OUTRANGED, RANGE_OUTRANGING = "too_close", "outrang
 local KITE_REFUSED     = { [RANGE_TOO_CLOSE] = true }
 local OUTRANGE_REFUSED = { [RANGE_TOO_CLOSE] = true, [RANGE_OUTRANGED] = true }
 
-local BEGIN_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS
+local BEGIN_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS, MANEUVER_CAP_MS
 local HURT_FRAC, STALL_MS, STALL_MOVE_SQR, STALL_CLOSE_M
 local KITE_ARC_DEG, KITE_SPREAD_DEG, KITE_CLEAR_M, REACH_STRAIGHT_FRAC, REACH_PATH_FRAC
 local FLEE_MIN_DIST_M, FLEE_BASE_MIN_DIST_M, FLEE_BASE_MIN_DIST_SQR, UNDER_FIRE_MS
@@ -242,6 +241,7 @@ local function _check_pickoff_block(npc, enemy, state, tg)
 end
 
 -- Counterflank's turn is done once the player is inside his field of view and one update check has passed for X-Ray to register the sight.
+-- It writes state.turned_at, the moment the player came into view, and clears it when he leaves it; _stop_maneuver clears it too.
 local function _has_turned(npc, enemy, state, tg)
     if not xcombat.is_facing(npc, enemy:position(), COUNTERFLANK_TURNED_DEG) then
         state.turned_at = nil
@@ -339,6 +339,13 @@ local counterflank = {
     end,
 }
 
+-- One line per reload cover destination check; cover and reach_m read "-" and -1 until the search reaches them.
+local function _trace_reload_cover(state, memo, result, vid)
+    if not at_debug.is_on() then return end
+    _trace_can(memo, "[CMB] can_reload_cover id=%s name=%s result=%s cover=%s reach_m=%.1f",
+        show(state.id), show(state.name), result, vid and show(vid) or "-", memo.reach_m or -1)
+end
+
 -- Reload cover's need: a fresh reload edge; it ends when the reload ends. The search then needs a threat with him in its sight cone and a cover away from it.
 local reload_cover = {
     evaluate = function(_npc, _enemy, state, tg, _memo)
@@ -349,31 +356,32 @@ local reload_cover = {
 
     find_destination = function(npc, _enemy, state, _tg, memo)
         if not xcombat.is_reloading(npc) then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_reload_cover id=%s name=%s result=not_reloading cover=-", show(state.id), show(state.name)) end
+            _trace_reload_cover(state, memo, "not_reloading", nil)
             return nil
         end
         local watcher, watcher_dist = _find_closest_threat(npc, state, memo, function(member, _dist)
             return xcombat.is_in_sight(member, npc, RELOAD_COVER_CONE_DEG)
         end)
         if not watcher then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_reload_cover id=%s name=%s result=unwatched cover=-", show(state.id), show(state.name)) end
+            _trace_reload_cover(state, memo, "unwatched", nil)
             return nil
         end
         _set_staged_threat(memo, watcher, watcher_dist)
         local reach = _get_reach_m(npc, memo.maneuver, REACH_PATH_FRAC)
+        memo.reach_m = reach
         local vid = xcombat.find_any_cover(npc, memo.staged_pos, {
             radius = _compute_radius(RELOAD_COVER_NEAR_M, reach), radius_far = _compute_radius(RELOAD_COVER_FAR_M, reach),
             give_ground = memo.staged_dist, owner_id = state.id,
         })
         if not vid then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_reload_cover id=%s name=%s result=no_cover cover=-", show(state.id), show(state.name)) end
+            _trace_reload_cover(state, memo, "no_cover", nil)
             return nil
         end
         if not _try_claim_cover(state, vid) then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_reload_cover id=%s name=%s result=claim_lost cover=%s", show(state.id), show(state.name), show(vid)) end
+            _trace_reload_cover(state, memo, "claim_lost", vid)
             return nil
         end
-        if at_debug.is_on() then _trace_can(memo, "[CMB] can_reload_cover id=%s name=%s result=taken cover=%s reach_m=%.1f", show(state.id), show(state.name), show(vid), reach or -1) end
+        _trace_reload_cover(state, memo, "taken", vid)
         return vid
     end,
 
@@ -389,8 +397,21 @@ local function _is_hurt(npc, memo)
     return memo.hurt
 end
 
+-- An unresolved weapon reads as the rifle inside get_range_band, the range table's own fallback.
 local function _is_threat_in_reach(threat, dist)
-    return xcombat.get_range_band(dist, xcombat.get_weapon_kind(threat) or "w_rifle") ~= "out"
+    return xcombat.get_range_band(dist, xcombat.get_weapon_kind(threat)) ~= "out"
+end
+
+-- His weapon kind, read once per selection; an unresolved weapon reads as the rifle, so the memo holds a value and the trace names it.
+local function _get_own_kind(npc, memo)
+    if memo.kind == nil then memo.kind = xcombat.get_weapon_kind(npc) or "w_rifle" end
+    return memo.kind
+end
+
+-- One line per flee destination check; dest names the smart it runs to, "-" when none.
+local function _trace_flee(state, memo, result, smart)
+    if not at_debug.is_on() then return end
+    _trace_can(memo, "[CMB] can_flee id=%s name=%s result=%s dest=%s", show(state.id), show(state.name), result, smart and show(smart:name()) or "-")
 end
 
 local flee = {
@@ -406,11 +427,11 @@ local flee = {
         local threat = memo.staged or enemy
         local blocked = _check_flee_block(npc, threat, state, tg)
         if blocked then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_flee id=%s name=%s result=%s", show(state.id), show(state.name), show(blocked)) end
+            _trace_flee(state, memo, blocked, nil)
             return nil
         end
         if (memo.staged_dist or state.dist) < FLEE_MIN_DIST_M then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_flee id=%s name=%s result=too_close", show(state.id), show(state.name)) end
+            _trace_flee(state, memo, "too_close", nil)
             return nil
         end
         if memo.faction == nil then memo.faction = xcreature.get_community(npc) end
@@ -422,12 +443,12 @@ local flee = {
             return dx * away_x + dz * away_z > 0 and dx * dx + dz * dz >= FLEE_BASE_MIN_DIST_SQR and not xsmart.has_enemy_squad(candidate.id, memo.faction)
         end })
         if smart then
-            if at_debug.is_on() then _trace_can(memo, "[CMB] can_flee id=%s name=%s result=smart dest=%s", show(state.id), show(state.name), show(smart:name())) end
+            _trace_flee(state, memo, "smart", smart)
             local vid = smart.m_level_vertex_id
             if not vid or vid >= INVALID_LEVEL_VERTEX_ID then vid = level.vertex_id(smart.position) end
             return vid
         end
-        if at_debug.is_on() then _trace_can(memo, "[CMB] can_flee id=%s name=%s result=no_smart", show(state.id), show(state.name)) end
+        _trace_flee(state, memo, "no_smart", nil)
         return nil
     end,
 }
@@ -477,9 +498,9 @@ local retreat = {
 
 local kite = {
     evaluate = function(npc, _enemy, state, _tg, memo)
-        if memo.kind == nil then memo.kind = xcombat.get_weapon_kind(npc) or "w_rifle" end
+        local kind = _get_own_kind(npc, memo)
         local member, member_dist = _find_closest_threat(npc, state, memo, function(_member, dist)
-            return xcombat.get_range_band(dist, memo.kind) == RANGE_TOO_CLOSE
+            return xcombat.get_range_band(dist, kind) == RANGE_TOO_CLOSE
         end)
         if not member then return nil end
         _set_staged_threat(memo, member, member_dist)
@@ -494,9 +515,9 @@ local kite = {
 
 -- The range label of the committed enemy, the one state.dist measures; outrange and pickoff read it, kite reads the closest threat.
 local function _get_enemy_range(npc, enemy, state, memo)
-    if memo.kind == nil then memo.kind = xcombat.get_weapon_kind(npc) or "w_rifle" end
+    local kind = _get_own_kind(npc, memo)
     if memo.enemy_kind == nil then memo.enemy_kind = xcombat.get_weapon_kind(enemy) or "w_rifle" end
-    return xcombat.compute_range_state(memo.kind, memo.enemy_kind, state.dist)
+    return xcombat.compute_range_state(kind, memo.enemy_kind, state.dist)
 end
 
 -- Outrange's need: the enemy's weapon wins up close and he stands inside its reach; walking back past it, to concealed cover or along a clear lane, clears it.
@@ -682,6 +703,13 @@ local function _filter_maneuvers(state, memo, maneuvers_trace, int_chance, int_p
     return wanted
 end
 
+local function _release_cover(state)
+    if state and state.cover_lvid then
+        xcombat.release_cover(state.cover_lvid, state.id)
+        state.cover_lvid = nil
+    end
+end
+
 -- The move selection, the mutant side's twin: the Intelligence chance is read once; the fighting maneuvers need its check passed, flee its own inverse check.
 -- Then filter, shuffle the survivors (xmath.shuffle_back) and check the conditions of up to [at_maneuvers] candidates maneuvers, the first that picks winning.
 local function _select_maneuver(npc, enemy, state, tg)
@@ -718,21 +746,11 @@ local function _select_maneuver(npc, enemy, state, tg)
     end
     if not spent_vid then return nil end
     if _is_repeat_limited(state, spent_maneuver, spent_situation, memo.npc_pos) then
-        if state.cover_lvid then
-            xcombat.release_cover(state.cover_lvid, state.id)
-            state.cover_lvid = nil
-        end
+        _release_cover(state)
         return nil
     end
     state.trigger = spent_situation
     return spent_maneuver, spent_vid
-end
-
-local function _release_cover(state)
-    if state and state.cover_lvid then
-        xcombat.release_cover(state.cover_lvid, state.id)
-        state.cover_lvid = nil
-    end
 end
 
 local function _clear_gate(state)
@@ -1067,6 +1085,7 @@ local function _load_config()
     UPDATE_PERIOD_MS    = read_int("update_period_ms",    200)
     END_PERIOD_MS       = read_int("end_period_ms",       200)
     HIT_FIGHT_MS        = read_int("hit_fight_ms",        5000)
+    MANEUVER_CAP_MS     = read_int("maneuver_max_ms",     8000)
     SAMPLE_MAX_AGE_MS   = 2 * BEGIN_PERIOD_MS
     HURT_FRAC      = read_float("hurt_frac",     0.40)
     STALL_MS       = read_int("stall_ms",        4000)
@@ -1126,7 +1145,7 @@ local function _load_config()
         outrange      = outrange,
         pickoff       = pickoff,
         execute_state = _execute_state,
-    }, read_int)
+    }, read_int, MANEUVER_CAP_MS)
     _window_limit_by_maneuver = {}
     for i = 1, #CATALOG do
         local name = CATALOG[i].name

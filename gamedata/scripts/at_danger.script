@@ -57,8 +57,7 @@ end
 local function _is_kept(live, strength, foreign)
 	if foreign and not live.foreign then return true end
 	local live_rank, new_rank = GRADE_RANK[live.strength] or 2, GRADE_RANK[strength] or 2
-	if live_rank > new_rank then return true end
-	return live_rank == new_rank and foreign and not live.foreign
+	return live_rank > new_rank
 end
 
 --- Stamp a scripted danger on npc at pos for `time` ms; optional strength = the reaction grade.
@@ -82,7 +81,7 @@ function set_script_danger(npc,time,who_id,pos,strength)
 	local live = script_danger[id]
 	if live and time_global() < live.danger_time + live.danger_inertion and _is_kept(live, strength, foreign) then
 		if at_debug.is_on() then
-			at_debug.debug("[STAMP] kept npc=%s live=%s over=%s", npc:name(), tostring(live.strength), tostring(strength))
+			at_debug.debug("[STAMP] kept id=%d live=%s over=%s", id, tostring(live.strength), tostring(strength))
 		end
 		return
 	end
