@@ -31,8 +31,7 @@ local _cover_run_active = false
 local _crpop = { at = 0, gates = {} }
 
 local function _load_config()
-    local ini = ini_file(LTX_PATH)
-    local function read_int(k, d) local v = ini:r_float_ex(LTX_SECTION, k) return v and math_floor(v) or d end
+    local read_int, _, ini = at_core.create_config_reader(LTX_PATH, LTX_SECTION)
     local function read_set(k, d)
         local raw = ini:r_string_ex(LTX_SECTION, k)
         if not raw then return d end

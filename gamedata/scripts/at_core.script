@@ -2,7 +2,6 @@
 
 local IsStalker, time_global, pairs, next, tostring = IsStalker, time_global, pairs, next, tostring
 local RegisterScriptCallback, math_floor, math_random, AC_ID = RegisterScriptCallback, math.floor, math.random, AC_ID
-local ini_file = ini_file
 
 local cfg = at_mcm.cfg
 
@@ -37,9 +36,8 @@ local _mon = { ms = 0, max = 0, ticks = 0, last = 0 }
 
 -- The shared start budget: one sliding-window pool, impose/compose tier x player/npc target buckets; starts only spend.
 local function _load_config()
-    local ini = ini_file(LTX_PATH)
-    local function read_int(k, d) local v = ini:r_float_ex(LTX_SECTION, k) return v and math_floor(v) or d end
-    local gate_m = ini:r_float_ex(LTX_SECTION, "gate_radius_m") or 150
+    local read_int, read_float = create_config_reader(LTX_PATH, LTX_SECTION)
+    local gate_m = read_float("gate_radius_m", 150)
     GATE_RADIUS_SQR = gate_m * gate_m
     STARTS_CAP = {
         impose_player  = read_int("starts_per_window_impose_player",  6),
@@ -340,6 +338,14 @@ function get_mob_state_name(state_id)
         if state_id >= base then return MOB_STATES[base] end
     end
     return tostring(state_id)
+end
+
+--- The readers of one AlifeTactics LTX section, each taking a key and its default: read_int floors, read_float keeps; the ini comes third for strings.
+function create_config_reader(path, section)
+    local ini = xltx.resolve_handle(path)
+    local function read_int(k, d) local v = xltx.read_num(ini, section, k) return v and math_floor(v) or d end
+    local function read_float(k, d) return xltx.read_num(ini, section, k) or d end
+    return read_int, read_float, ini
 end
 
 --- A probability gate: true when the roll passes; nil or a value at or above 1 always passes. The inside-chance primitive.

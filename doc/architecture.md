@@ -179,6 +179,7 @@ push_*, pull*                   at_behaviors              the open press and pul
   `[at_core]` in `at_maneuvers_config.ltx` sets it. Only a start spends.
 - The budget publics are `check_start`, `add_start`, `get_bucket` and `can_start`. The record publics are `get_combat_record`, `get_combat_records`, `get_best_enemy` and `get_threats`.
   The predicates are `has_recent_hit`, `is_enemy_back_turned`, `is_enemy_vulnerable`, `is_in_gate` and `check_chance`.
+  `create_config_reader(path, section)` gives every system the readers of its LTX section over `xltx`, read_int and read_float with a default, and the handle for string keys.
 
 `is_enemy_vulnerable` answers whether an enemy can return fire now:
 - Any enemy: a back turned on the asker.
@@ -200,6 +201,7 @@ check_personality(npc, action)   the per-call roll, for the Conduct trait only
 check_intelligence(npc)          one roll against min((int_base + int_rank_pct * rank index) / 100, [caps] intelligence)
 get_rank(npc)                    { rank, tier, index } from the loaded rank table, index the tier's 0-based place in xcreature.RANK_TIERS
 clear_rank(id)                   drops one record
+build_rank_curve(tbl, base, pct) the one projection of a rank curve pair onto the 8 tiers, for Accuracy, Reaction, Vision and Discipline
 ```
 
 The rank cache is an xttltable keyed by id with a 10-minute real-time lifetime, and `server_entity_on_unregister` drops a record.

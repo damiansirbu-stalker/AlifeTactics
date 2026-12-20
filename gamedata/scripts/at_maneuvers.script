@@ -1078,9 +1078,7 @@ local function _on_hit(npc, amount)
 end
 
 local function _load_config()
-    local ini = ini_file(LTX_PATH)
-    local function read_int(k, d) local v = ini:r_float_ex(LTX_SECTION, k) return v and math_floor(v) or d end
-    local function read_float(k, d) return ini:r_float_ex(LTX_SECTION, k) or d end
+    local read_int, read_float, ini = at_core.create_config_reader(LTX_PATH, LTX_SECTION)
     BEGIN_PERIOD_MS     = read_int("begin_period_ms",     600)
     UPDATE_PERIOD_MS    = read_int("update_period_ms",    200)
     END_PERIOD_MS       = read_int("end_period_ms",       200)

@@ -5,7 +5,6 @@ local RegisterScriptCallback = RegisterScriptCallback
 local cfg = at_mcm.cfg
 
 local MT_RUN = 1
-local TIERS = xcreature.RANK_TIERS
 
 local _disp = {}
 local _move = {}
@@ -41,18 +40,10 @@ local function _on_move_penalty(obj, wpn, body_state, move_type, temp_disp)
     end
 end
 
--- Project one base + percent-per-rank pair onto the 8 rank tiers, floored so an extreme pair cannot go negative.
-local function _build_curve(tbl, base, pct)
-    for i = 1, #TIERS do
-        local v = base * (1 + pct * 0.01 * (i - 1))
-        tbl[TIERS[i]] = v > 0.01 and v or 0.01
-    end
-end
-
 local function _update_config()
     at_debug.update_config()
-    _build_curve(_disp, cfg.acc_disp_base, cfg.acc_disp_rank_pct)
-    _build_curve(_move, cfg.acc_move_base, cfg.acc_move_rank_pct)
+    at_faction.build_rank_curve(_disp, cfg.acc_disp_base, cfg.acc_disp_rank_pct)
+    at_faction.build_rank_curve(_move, cfg.acc_move_base, cfg.acc_move_rank_pct)
 end
 
 local function _on_first_update()

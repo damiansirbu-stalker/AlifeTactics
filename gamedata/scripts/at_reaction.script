@@ -17,7 +17,6 @@ local KIND_BSPEED = {
     w_pistol = 350, w_shotgun = 380, w_smg = 400, w_rifle = 850, w_sniper = 850,
 }
 
-local TIERS = xcreature.RANK_TIERS
 
 -- The curve pairs (base + percent per rank), fitted to the retired 8-value tables; LTX then MCM override them.
 local _curve_pairs = {
@@ -35,7 +34,6 @@ local CURVES = {
     aim = _aim, track = _track, lead = _lead, vision = _vision,
     vrange = _vrange, qsize = _qsize, qinterval = _qinterval,
 }
-local CURVE_FLOOR = 0.01
 
 local _next_lead = {}
 local _bspeed    = {}
@@ -45,16 +43,9 @@ local _bind_logged = false
 local _lead_logged = false
 
 -- Project one pair onto the 8 rank tiers: value = base * (1 + pct% * tier index), floored against extreme pairs.
-local function _build_curve(tbl, base, pct)
-    for i = 1, #TIERS do
-        local v = base * (1 + pct * 0.01 * (i - 1))
-        tbl[TIERS[i]] = v > CURVE_FLOOR and v or CURVE_FLOOR
-    end
-end
-
 local function _build_curves()
     for name, pair in pairs(_curve_pairs) do
-        _build_curve(CURVES[name], pair.base, pair.pct)
+        at_faction.build_rank_curve(CURVES[name], pair.base, pair.pct)
     end
 end
 

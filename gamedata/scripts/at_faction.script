@@ -7,6 +7,8 @@ local LTX_PATH     = "alifetactics\\at_faction_config.ltx"
 local ZOMBIED      = "zombied"
 local RANK_TTL_S   = 600
 local RANK_SWEEP_S = 60
+-- The rank curve floor (architecture.md, Effectiveness): an extreme base and percent pair never projects to zero or below.
+local RANK_CURVE_FLOOR = 0.01
 
 local cfg = at_mcm.cfg
 
@@ -106,6 +108,15 @@ end
 --- Forget one id's rank record, after a release or after a test writes a new rank.
 function clear_rank(id)
     _rank_cache:remove(id)
+end
+
+--- Project one rank curve pair onto the 8 rank tiers into tbl: value = base * (1 + pct% * tier index), floored at 0.01 so an extreme pair stays positive.
+function build_rank_curve(tbl, base, pct)
+    local tiers = xcreature.RANK_TIERS
+    for i = 1, #tiers do
+        local v = base * (1 + pct * 0.01 * (i - 1))
+        tbl[tiers[i]] = v > RANK_CURVE_FLOOR and v or RANK_CURVE_FLOOR
+    end
 end
 
 function on_game_start()

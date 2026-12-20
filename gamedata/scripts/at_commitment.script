@@ -2,7 +2,6 @@
 
 local RegisterScriptCallback, time_global, string_format, tostring = RegisterScriptCallback, time_global, string.format, tostring
 local pairs, table_concat = pairs, table.concat
-local ini_file, math_floor = ini_file, math.floor
 
 local cfg = at_mcm.cfg
 
@@ -33,10 +32,9 @@ local _hit_at = {}
 local _sudden_attack = {}
 
 local function _load_config()
-    local ini = ini_file(LTX_PATH)
-    local function read_int(k, d) local v = ini:r_float_ex(LTX_SECTION, k) return v and math_floor(v) or d end
+    local read_int, read_float = at_core.create_config_reader(LTX_PATH, LTX_SECTION)
     VULNERABLE_EXTEND_MS = read_int("vulnerable_extend_ms", 4000)
-    SUDDEN_ATTACK_MAX_M = ini:r_float_ex(LTX_SECTION, "sudden_attack_max_m") or 15
+    SUDDEN_ATTACK_MAX_M = read_float("sudden_attack_max_m", 15)
     SUDDEN_ATTACK_OPENING_MS = read_int("sudden_attack_opening_ms", 1200)
 end
 
