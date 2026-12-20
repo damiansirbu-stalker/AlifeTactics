@@ -18,10 +18,11 @@
       - Changed Pickoff to end once he loses sight of his enemy. A stalker kept aiming single shots at a spot for 8 seconds after the enemy had gone out of view.
       - Changed Counterflank to end as soon as the stalker targets the player, or once he has turned and cannot see the player or still sees his old enemy. It used to hold him for a fixed 3 seconds, staring at a wall when the player was behind one.
       - Changed the weapon minimums to sniper 15 m, rifle 8 m, SMG 5 m, pistol 4 m, shotgun 3 m. A sniper used to kite away from anyone within 20 m, and a shotgunner never did.
-        A rifleman now kites at 5 to 8 m. Outrange now takes a sniper 15 to 20 m from a pistol or SMG holder.
+        A rifleman now kites under 8 m, was 5. A sniper 15 to 20 m from a pistol or SMG holder, who used to kite, now walks back by Outrange.
       - Changed Retreat and Reload Cover to look only for cover he can reach in time. Retreat searched up to 30 m and often ran out of its 8 seconds halfway, still in the open. Reload Cover now searches only as far as he gets while the reload lasts.
         Every moving maneuver plans on his slowest speed facing the enemy, backward or sideways, since his legs turn to match his path.
       - Changed Reload Cover to take only a cover at least as far from the man watching him as he stands. It could send him toward that man.
+      - Fixed Pickoff taking aim at the threat another maneuver had looked at and turned down a moment before, and ending at once with nothing done.
       - Fixed the stuck guard suspending Pickoff and Counterflank. Both stand in place by design, and the guard read that as a maneuver that achieved nothing.
     Commitment
       - Added Sneak attack. A stalker whose enemy did not see him walked straight at that enemy, from any distance and again after each maneuver.
@@ -44,7 +45,8 @@
     Danger
       - Added Emission override. During an emission or a psi storm a calm stalker stays put after a noise, a hit or a nearby bullet, and Distant hits is off. A separate toggle, default on.
       - Calm stalkers now hold their post through a fight they only hear and react once they perceive the danger, as in vanilla. Your noise and gunfire alert them as before.
-      - A noise that reaches a stalker during a corpse check now gets its reaction at once.
+      - A noise that reaches a stalker during a corpse check now gets its reaction at once, from its first step, and no longer walks him on to the corpse.
+      - Fixed a vanilla danger cutting short a stalker's turn toward your noise. He stopped turning, because a vanilla danger alone starts no reaction.
   Mechanics
     Ammo
       - Changed AP ammo to follow the modpack's rank table. On GAMMA and EFP only veterans and up fire it, as in vanilla.
@@ -54,6 +56,7 @@
 
   MCM
     - Removed the 2 "MCM given bad path" warnings from the console on load.
+    - Added the Russian text of Sneak attack and Cover run.
 
   Update check
     - Added an update check. The mod asks GitHub for a newer release and shows it at the foot of the MCM page.

@@ -31,7 +31,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - Gate radius: `gate_radius_m` around the player, read by `at_core.is_in_gate`. Maneuvers, Push, Pull and the mutant beat run inside it.
 - Block check: `_check_<action>_block`, the business gate, nil or a reason. `_can_<action>` is its engine-state part.
 - Maneuver filter: the table reads before a maneuver walk, then the Intelligence side. A fighting maneuver needs the Intelligence check passed, and a panic maneuver draws its inverse check last.
-  The scope drops Counterflank in a fight with the player and every other maneuver past the gate radius. The palette checks the maneuver's weapon kinds against the stalker's weapon.
+  The scope drops Counterflank in a fight with the player and every other maneuver past the gate radius.
 - Liquidate: Commitment's deferral, a stalker who keeps firing past the hold cap while his enemy stays vulnerable.
 - Start: one begin of an action that spends from the start budget.
 - Impose and compose: the two start tiers. Impose is a takeover, compose is a write on a stalker the engine still drives (Push, Pull, Liquidate).
@@ -47,7 +47,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
   A later encounter rolls again.
 
 A decision moment takes one Intelligence roll, in one of two shapes:
-- A selection filters, shuffles, then checks premises. The filter reads tables only: repertoire, MCM toggle, cooldown keys, and for stalkers the scope, weapon palette and loop guard.
+- A selection filters, shuffles, then checks premises. The filter reads tables only: repertoire, MCM toggle, cooldown keys, and for stalkers the scope and loop guard.
   The survivors shuffle (`xmath.shuffle_back`, Fisher-Yates), the walk checks the premises of up to `candidates` maneuvers or moves (`[at_maneuvers]`, `[select]`), and the first that fires wins.
   The walks are `at_maneuvers._select_maneuver` and `at_mutants._select_move`.
 - An independent opening checks the repertoire, then its premise, then rolls Intelligence: Push, Pull, the claw, the Liquidate deferral. A missed roll stamps the move's cooldown.
@@ -331,8 +331,8 @@ begin (try_maneuver -> _try_begin_maneuver):
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker
   _check_seize_block: not a companion, the graft registered, armed, outside smart cover, no playing animation, budget left
   _select_maneuver: the Intelligence chance once; the fighting maneuvers need its check passed, flee draws 1 - Intelligence
-    _filter_maneuvers: scope -> toggle -> repertoire -> palette -> loop guard -> Intelligence side -> shuffle -> evaluate -> find_destination
-  _check_repeat_limit -> _try_seize: spend a start, apply_takeover_block, raise the gate, stamp maneuver, destination, committed target
+    _filter_maneuvers -> _check_filter_block: scope -> toggle -> repertoire -> loop guard -> Intelligence side -> shuffle -> evaluate -> find_destination
+  _is_repeat_limited -> _try_seize: spend a start, apply_takeover_block, raise the gate, stamp maneuver, destination, committed target
 update (run_maneuver -> _update_maneuver): execute, which re-applies the maneuver's state; skip while reloading or in a hit reaction
 end    (run_maneuver -> _try_end_maneuver): check_end, arrival or the cap; a lost target ends it
 ```
@@ -341,7 +341,7 @@ end    (run_maneuver -> _try_end_maneuver): check_end, arrival or the cap; a los
 maneuver      need                                            destination                          fire; move     ends on
 counterflank  the player close, the committed target farther  holds, aims at the player            FIRE; STILL    X-Ray targets the player; once turned,
                                                                                                                   the player unseen or the old target seen
-reload_cover  reloading, a watcher has him in sight           any cover in reach, away from him    READY; RUN     arrival, reload done
+reload_cover  a fresh reload; the search needs a watcher       any cover in reach, away from him    READY; RUN     arrival, reload done
 flee          hurt, a threat in reach, the last man,          a far smart with no enemy squad,     STOW; RUN      arrival or the cap
               not under fire; on its 1 - Intelligence check   away from the threat
 retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
@@ -364,6 +364,7 @@ Every moving maneuver searches only what he can reach, since a destination cut s
 - Retreat's and reload cover's radii and retreat's lane are held inside the reach (`_compute_radius`). Flee is outside the rule until its redesign.
 
 The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two maneuvers answer the same need.
+Kite reads only its first test, his own minimum, through `xcombat.get_range_band`.
 - Kite and outrange share `_find_back_lane`. It takes only a lane xlibs can find inside his straight reach, aimed at the goal, then halfway to the line, the goal less `kite_clear_m`.
   Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
   The lane comes from `xcombat.find_back_lane`: straight back, then 45 and 90 degrees to each side, each heading at the length that ends at the maneuver's distance,
@@ -377,24 +378,24 @@ One maneuver end to end, `reload_cover`:
 ```
 xcombat.on_reload_start -> at_core._on_reload_start: state.reloading, state.reload_at
 core loop -> try_maneuver -> _try_begin_maneuver -> _check_seize_block -> _select_maneuver, an Intelligence pass
-  _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload, the closest threat sees him (xcombat.is_in_sight) -> the staged threat
-  reload_cover.find_destination: xcombat.is_reloading -> xcombat.find_any_cover away from the staged threat
+  _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload
+  reload_cover.find_destination: xcombat.is_reloading -> the closest threat that sees him (xcombat.is_in_sight), staged -> xcombat.find_any_cover away from him
 _try_seize: an impose start -> apply_takeover_block -> state.gate true -> the graft's initialize -> _start_maneuver
-run_maneuver -> _update_maneuver: apply_state re-applies READY, STAND, RUN toward the cover
+run_maneuver -> _update_maneuver: execute re-applies READY, STAND, RUN toward the cover
 run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcombat.on_reload_stop clears state.reloading, or the cap
   -> _on_release -> state.gate false, and vanilla resumes where he stands
 ```
 
 - Counterflank applies to a stalker fighting someone else. The other maneuvers apply per faction through the repertoire.
-- Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading and watched".
+- Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading" when the reload ends.
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
 - The committed target is the staged id. Update and end resolve it and do not read best_enemy again.
-  Pivot's end alone reads the target X-Ray holds now (`_get_xray_target_id`). A dead or despawned target ends the maneuver.
+  Counterflank's end alone reads the target X-Ray holds now (`_get_xray_target_id`). A dead or despawned target ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
 - A maneuver with the weapon up faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher. Only flee, weapon down, faces its path.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
   A stalker outside a maneuver passes through unchanged.
-- The stuck guard (`_check_repeat_limit`) refuses the same situation picked again in place. It skips a maneuver whose entry says `holds` (counterflank, pickoff), since standing in place is what it does. The loop guard (`_check_window_limit`) refuses a maneuver a stalker started too often, wherever he stands.
+- The stuck guard (`_is_repeat_limited`) refuses the same situation picked again in place. It skips a maneuver whose entry says `holds` (counterflank, pickoff), since standing in place is what it does. The loop guard (`_is_window_limited`) refuses a maneuver a stalker started too often, wherever he stands.
 
 ### Commitment
 
@@ -594,8 +595,8 @@ Stamp grades, weakest first:
   the reaction only beside the best danger, as vanilla reads a stamp (`xr_danger.script:271,299,695,772`).
   Admitted alone, it held `has_danger` true on a calm stalker until 7 s after the last such sound, and his scheme reacted, the camper with `threat_na` (`xr_camper.script:275-303`).
   GAMMA's AI Rework skips the stamp while `has_danger` holds, so there it came back every 7 s.
-- An unexpired stronger stamp survives a weaker one, and a non-foreign one also survives a foreign one of its own grade.
-- A stamp arriving mid-reaction restarts at stage 1, since the corpse and attacked reactions share the stage counter.
+- An unexpired stronger stamp survives a weaker one, and a non-foreign one survives any foreign one, since a foreign stamp drives no reaction alone.
+- The stamp, grenade, corpse and attacked reactions share the stage counter and the walk target, so a new reaction takes them over from stage 1 (`_claim_reaction`).
 - The grades above faint aim with a look direction (`_get_look_target`), not a position.
   The state manager counts a position as reached while the sight carries an animpoint direction (`state_mgr_direction.script`).
 - The active reaction runs one stage-2 give-up band, then a standing watch until the config inertion decays.

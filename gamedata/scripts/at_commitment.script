@@ -397,14 +397,10 @@ function get_recent_hold(id)
     return rec
 end
 
---- The last sudden attack verdict for id while fresh ({ at, reason }, reason nil for an opening) or nil; lazily purged on read.
+--- The last sudden attack verdict for id while fresh ({ at, reason }, reason nil for an opening) or nil; a read changes nothing.
 function get_recent_sudden_attack(id)
     local rec = _sudden_attack[id]
-    if not rec then return nil end
-    if time_global() - rec.at > RECENT_HOLD_MS then
-        _sudden_attack[id] = nil
-        return nil
-    end
+    if not rec or time_global() - rec.at > RECENT_HOLD_MS then return nil end
     return rec
 end
 

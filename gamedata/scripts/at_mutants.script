@@ -1185,6 +1185,7 @@ local function _on_actor_before_hit(shit)
 end
 
 local function _on_npc_before_hit(_npc, shit, _bone_id)
+    if not at_debug.is_on() then return end
     _resolve_striker(shit)
 end
 

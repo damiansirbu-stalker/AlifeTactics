@@ -2,6 +2,7 @@
 
 --- Build the catalog over the maneuver objects and the LTX reader at_maneuvers passes in.
 function get_catalog(fn, read_int)
+    local cap_ms = read_int("maneuver_max_ms", 8000)
     return {
         {
             name             = "counterflank",
@@ -14,8 +15,7 @@ function get_catalog(fn, read_int)
             execute          = fn.execute_state,
             check_end        = fn.counterflank.check_end,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL,
-            ends_on          = "time",
-            timeout          = read_int("maneuver_max_ms", 8000),
+            timeout          = cap_ms,
         },
         {
             name             = "reload_cover",
@@ -26,7 +26,7 @@ function get_catalog(fn, read_int)
             check_end        = fn.reload_cover.check_end,
             fire             = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN,
             ends_on          = "arrival",
-            timeout          = read_int("maneuver_max_ms", 8000),
+            timeout          = cap_ms,
             reach_ms         = read_int("reload_cover_reach_ms", 3000),
         },
         {
@@ -48,7 +48,7 @@ function get_catalog(fn, read_int)
             execute          = fn.execute_state,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.WALK,
             ends_on          = "arrival",
-            timeout          = read_int("maneuver_max_ms", 8000),
+            timeout          = cap_ms,
         },
         {
             name             = "kite",
@@ -58,7 +58,7 @@ function get_catalog(fn, read_int)
             execute          = fn.execute_state,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.WALK,
             ends_on          = "arrival",
-            timeout          = read_int("maneuver_max_ms", 8000),
+            timeout          = cap_ms,
         },
         {
             name             = "outrange",
@@ -68,7 +68,7 @@ function get_catalog(fn, read_int)
             execute          = fn.execute_state,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.WALK,
             ends_on          = "arrival",
-            timeout          = read_int("maneuver_max_ms", 8000),
+            timeout          = cap_ms,
         },
         {
             name             = "pickoff",
@@ -80,8 +80,7 @@ function get_catalog(fn, read_int)
             execute          = fn.execute_state,
             check_end        = fn.pickoff.check_end,
             fire             = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL,
-            ends_on          = "time",
-            timeout          = read_int("maneuver_max_ms", 8000),
+            timeout          = cap_ms,
         },
     }
 end
