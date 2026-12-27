@@ -366,7 +366,8 @@ Every moving maneuver searches only what he can reach, since a destination cut s
 - The share is `reach_straight_frac` 0.9 for a lane checked straight by a ray, and `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend.
 - Retreat's and reload cover's radii and retreat's lane are held inside the reach (`_compute_radius`). Flee is outside the rule until its redesign.
 
-The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`, and the labels never overlap against one enemy, so no two maneuvers answer the same need.
+The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`. The labels leave a margin against one enemy, so Outrange and Pickoff never hand a stalker back and forth.
+Maneuvers are choices: several may answer the same moment, the way a man in a real fight could solve it more than one way, and the shuffle, the roll and his faction's Personality pick (Kite and Full auto, back off or empty the magazine, are one such pair).
 Kite reads only its first test, his own minimum, through `xcombat.get_range_band`.
 - Kite and outrange share `_find_back_lane`. It takes only a lane xlibs can find inside his straight reach, aimed at the goal, then halfway to the line, the goal less `kite_clear_m`.
   Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
