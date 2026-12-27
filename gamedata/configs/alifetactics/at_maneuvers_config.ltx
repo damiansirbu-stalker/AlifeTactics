@@ -14,9 +14,8 @@ stall_ms      = 4000       ; held position with the enemy not closing this long 
 stall_move_m  = 2          ; movement under this counts as "held position"
 stall_close_m = 2          ; enemy gaining more than this much ground resets the stall timer
 repeat_limit = 3          ; consecutive same-situation picks with the NPC still within 2m before the takeover stops trying (0 = off)
-window_limit = 4          ; starts of one maneuver per stalker inside window_limit_sec, then it is skipped (0 = off); a <maneuver>_window_limit key overrides it
-window_limit_sec = 60     ; the sliding window the per-maneuver starts count over (arena 2026-11-15: at 4 only looping retreats and back-to-back kites refuse)
-kite_window_limit = 6     ; kite chains legitimately under a chasing player (arena 2026-11-15: 3 refusals at 6 against 18 at 4)
+window_limit = 6          ; starts of one maneuver per stalker inside window_limit_sec, then it is skipped (0 = off); one number for every maneuver, no per-maneuver override (user 2026-12-25)
+window_limit_sec = 60     ; the sliding window the per-maneuver starts count over
 candidates   = 3          ; the walk checks the conditions (need, then destination) of up to this many shuffled maneuvers per selection; scope, toggle, repertoire and the loop guard filter before the shuffle and never spend a slot (the mutant [select] twin)
 counterflank_actor_dist_m = 5  ; counterflank fires when an enemy actor is inside this range while the NPC's committed target is farther
 

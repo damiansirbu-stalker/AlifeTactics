@@ -32,8 +32,6 @@ local REPEAT_LIMIT, RELOAD_STALE_MS, RELOAD_COVER_CONE_DEG, CANDIDATES
 local WINDOW_LIMIT, WINDOW_LIMIT_SEC
 
 local _queue_band_by_kind = {}
--- The per-maneuver window_limit, the [at_maneuvers] default or the maneuver's own <maneuver>_window_limit, built at load after the catalog.
-local _window_limit_by_maneuver = {}
 -- The shared catalog-order scratch the filter fills and the selection shuffles (the walk is synchronous, one NPC at a time).
 local _order = {}
 -- The movement table keys of each pace facing the enemy, backward and sideways, since the legs may turn either way; built at load.
@@ -287,7 +285,7 @@ end
 local function _execute_state(npc, enemy, state)
     local maneuver = state.maneuver
     return xcombat.set_combat(npc, {
-        fire = maneuver.fire, posture = maneuver.posture, movement = maneuver.movement, enemy = enemy,
+        fire = maneuver.fire, posture = maneuver.posture, movement = maneuver.movement, facing = maneuver.facing, enemy = enemy,
     })
 end
 
@@ -656,10 +654,9 @@ end
 
 -- Loop guard: at most window_limit starts of one maneuver per stalker in window_limit_sec; one who moves but never clears the need cannot loop it.
 local function _is_window_limited(state, maneuver)
-    local limit = _window_limit_by_maneuver[maneuver.name] or WINDOW_LIMIT
-    if limit <= 0 then return false end
+    if WINDOW_LIMIT <= 0 then return false end
     local starts = state.window_starts
-    return starts ~= nil and starts:get_count(maneuver.name) >= limit
+    return starts ~= nil and starts:get_count(maneuver.name) >= WINDOW_LIMIT
 end
 
 local function _add_window_start(state, maneuver)
@@ -1115,7 +1112,7 @@ local function _load_config()
     COUNTERFLANK_TURNED_DEG = read_float("counterflank_turned_deg", 80)
     RELOAD_COVER_CONE_DEG = read_float("reload_cover_cone_deg", 60)
     REPEAT_LIMIT        = read_int("repeat_limit", 3)
-    WINDOW_LIMIT        = read_int("window_limit", 4)
+    WINDOW_LIMIT        = read_int("window_limit", 6)
     WINDOW_LIMIT_SEC    = read_int("window_limit_sec", 60)
     CANDIDATES          = read_int("candidates", 3)
     RELOAD_STALE_MS      = read_int("reload_stale_ms", 6000)
@@ -1134,7 +1131,7 @@ local function _load_config()
     _pickoff_band = { 1, 1,
         read_int("pickoff_interval_min_ms", 1500),
         read_int("pickoff_interval_max_ms", 2000) }
-    CATALOG = at_maneuvers_config.get_catalog({
+    local catalog = at_maneuvers_config.get_catalog({
         counterflank  = counterflank,
         reload_cover  = reload_cover,
         flee          = flee,
@@ -1144,10 +1141,14 @@ local function _load_config()
         pickoff       = pickoff,
         execute_state = _execute_state,
     }, read_int, MANEUVER_CAP_MS)
-    _window_limit_by_maneuver = {}
-    for i = 1, #CATALOG do
-        local name = CATALOG[i].name
-        _window_limit_by_maneuver[name] = read_int(name .. "_window_limit", WINDOW_LIMIT)
+    CATALOG = {}
+    for i = 1, #catalog do
+        local entry = catalog[i]
+        if entry.facing then
+            CATALOG[#CATALOG + 1] = entry
+        else
+            at_debug.warn("[CMB] catalog entry %s has no facing and is dropped", tostring(entry.name))
+        end
     end
     _build_checks()
 end

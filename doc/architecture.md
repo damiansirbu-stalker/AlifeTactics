@@ -71,6 +71,7 @@ skill scaling      none, gated by is_participant        the accuracy, aim, visio
 - Engine first. Where Lua cannot reach a C++ decision point, the hook goes into the demonized build first and the mod consumes it second.
   A hook is probed at load, and its feature goes inert with an INACTIVE line when the hook is absent. Hooks below lists each one.
 - One decision model for stalkers and mutants.
+- Emergent, not scripted. Each stalker decides from himself, his enemy and the ground, never from what his squad does, so no maneuver depends on another. Teamwork comes out of many independent decisions, as research on team AI finds it can, and as in a real fight: one man moves while another happens to be firing. The squad may only tilt a chance, never gate a move. Stalkers fight tactically as individuals, not as a scripted infantry unit.
 - Policy here, mechanism in xlibs. An engine call that needs a guard, carries a hidden meaning or needs a probe goes through xcombat or xmonster (`stalker-code.md`, Engine use).
   Where a guarded wrapper exists, the raw call is a defect.
 - Performance first. Only correctness and base gameplay outrank it. The budget is `stalker-code.md`, Performance.
@@ -321,9 +322,9 @@ check_end          every end check while open          a reason, or nil         
 - `evaluate` and `find_destination` take `(npc, enemy, state, tg, memo)`, and `execute` and `check_end` take `(npc, enemy, state, tg)`.
 - X-Ray's `evaluate` returns a boolean. Here it returns the situation's name, which the trace and the stuck guard read.
 - `evaluate` reads tables, the memo and cheap engine state, and stages the threat it answers. A search or a ray belongs to `find_destination`, which may claim a cover.
-- The seven maneuvers share one `execute`, `_execute_state`, which applies the entry's fire, posture and movement.
+- The seven maneuvers share one `execute`, `_execute_state`, which applies the entry's fire, posture, movement and facing.
 - An action's `initialize` and `finalize` belong to the graft: the start and the release are the machinery's, the same for every maneuver.
-Changes: destination, fire intent, posture and movement, set once and re-applied on the update check.
+Changes: destination, fire intent, posture, movement and facing, set once and re-applied on the update check.
 Stops: one open maneuver per stalker, bounded by the impose budget, ended on arrival, the cap or a broken premise, cleared on a wound, death and despawn.
 In an emission or a psi storm (`xlevel.is_surge()`) with Emission override on (`combat_emission_override`), no maneuver starts and the open one ends with reason `surge`.
 Maneuvers is the only AT system that writes a destination (`xcombat.set_destination`). The hit hold keeps running, because `_update_hold()` runs before the begin and end checks.
@@ -394,7 +395,9 @@ run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcomb
 - The committed target is the staged id. Update and end resolve it and do not read best_enemy again.
   Counterflank's end alone reads the target X-Ray holds now (`_get_xray_target_id`). A dead or despawned target ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
-- A maneuver with the weapon up faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher. Only flee, weapon down, faces its path.
+- Each catalog entry names its facing, and `_execute_state` passes it to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
+  Every other entry faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher.
+  An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
   A stalker outside a maneuver passes through unchanged.
 - The stuck guard (`_is_repeat_limited`) refuses the same situation picked again in place. It skips a maneuver whose entry says `holds` (counterflank, pickoff), since standing in place is what it does. The loop guard (`_is_window_limited`) refuses a maneuver a stalker started too often, wherever he stands.
