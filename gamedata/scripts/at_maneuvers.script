@@ -1,4 +1,4 @@
---- at_maneuvers: the intermittent takeover - seize one NPC for one committed maneuver, hand back; the catalog in at_maneuvers_config
+--- at_maneuvers: the intermittent takeover - take over one stalker for one committed maneuver, hand back; the catalog in at_maneuvers_config
 
 local IsStalker, time_global, tostring = IsStalker, time_global, tostring
 local math_floor, math_random, RegisterScriptCallback, AC_ID = math.floor, math.random, RegisterScriptCallback, AC_ID
@@ -13,21 +13,21 @@ local LTX_SECTION = "at_maneuvers"
 
 local HOLD_WINDOW_MS = 2000
 local QUEUE_KINDS = { "w_pistol", "w_shotgun", "w_rifle", "w_smg", "w_sniper" }
-local REPEAT_MOVE_M   = 2
-local REPEAT_MOVE_SQR = REPEAT_MOVE_M * REPEAT_MOVE_M
+local STUCK_MOVE_M   = 2
+local STUCK_MOVE_SQR = STUCK_MOVE_M * STUCK_MOVE_M
 local STAGE_PICKED = "picked"
 local MANEUVER_PICKOFF, ENDS_ON_ARRIVAL = "pickoff", "arrival"
 
-local BEGIN_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS, MANEUVER_CAP_MS
+local SELECT_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS, MANEUVER_CAP_MS
 local STALL_MS, STALL_MOVE_SQR, STALL_CLOSE_M
-local REPEAT_LIMIT, CANDIDATES, WINDOW_LIMIT, WINDOW_LIMIT_SEC
+local STUCK_LIMIT, CANDIDATES, RATE_LIMIT, RATE_LIMIT_SEC
 
 local _queue_band_by_kind = {}
 -- The shared catalog-order scratch the filter fills and the selection shuffles (the walk is synchronous, one NPC at a time).
 local _order = {}
 local _pickoff_band
 local _orig_get_queue_params
-local BEGIN_CHECK, UPDATE_CHECK, END_CHECK
+local SELECT_PHASE, UPDATE_PHASE, END_PHASE
 local CATALOG = {}
 local SPEC
 
@@ -65,13 +65,13 @@ local function _is_fighting(enemy, state, tg)
     return at_core.has_recent_hit(state, tg, HIT_FIGHT_MS)
 end
 
-local function _is_managed(npc)
+local function _can_maneuver(npc)
     if not cfg.combat_enabled then return false end
     if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return false end
     return true
 end
 
-local function _can_seize(npc)
+local function _can_take_over(npc)
     if not xcombat.get_weapon_kind(npc) then return false, "no_weapon" end
     if npc:in_smart_cover() then return false, "smart_cover" end
     local busy, why = xcombat.is_body_busy(npc)
@@ -100,43 +100,43 @@ local function _compute_stalled(state, tg, npc_pos, dist)
     return (tg - state.stall_since) >= STALL_MS
 end
 
--- The condition check of one maneuver, the step the [at_maneuvers] candidates cap counts: the need, then the destination search.
-local function _check_maneuver(maneuver, npc, enemy, state, tg, memo)
-    memo.maneuver, memo.reach_m = maneuver, nil
-    memo.staged, memo.staged_pos, memo.staged_dist = nil, nil, nil
-    local situation = maneuver.evaluate(npc, enemy, state, tg, memo)
-    if not situation then return nil, nil, "-" end
-    local dest = maneuver.find_destination(npc, enemy, state, tg, memo)
-    if dest then return dest, situation, "picked" end
-    return nil, situation, "declined"
+-- The check of one maneuver, the step the [at_maneuvers] candidates cap counts: its trigger, then the destination search.
+local function _find_maneuver_destination(maneuver, npc, enemy, state, tg, facts)
+    facts.maneuver, facts.reach_m = maneuver, nil
+    facts.threat, facts.threat_pos, facts.threat_dist = nil, nil, nil
+    local trigger = maneuver.evaluate(npc, enemy, state, tg, facts)
+    if not trigger then return nil, nil, "-" end
+    local dest = maneuver.find_destination(npc, enemy, state, tg, facts)
+    if dest then return dest, trigger, "picked" end
+    return nil, trigger, "declined"
 end
 
-local function _reset_memo(state, npc, enemy)
-    local memo = state.memo
-    if not memo then memo = {} state.memo = memo end
-    at_maneuvers_logic.reset_memo(memo)
-    memo.staged, memo.staged_pos, memo.staged_dist = nil, nil, nil
-    memo.closing_mps, memo.stalled = nil, nil
-    memo.actor_fight = state.enemy_id == AC_ID
-    memo.in_gate = at_core.is_in_gate(state)
+local function _read_facts(state, npc, enemy)
+    local facts = state.facts
+    if not facts then facts = {} state.facts = facts end
+    at_maneuvers_logic.clear_facts(facts)
+    facts.threat, facts.threat_pos, facts.threat_dist = nil, nil, nil
+    facts.closing_mps, facts.stalled = nil, nil
+    facts.actor_fight = state.enemy_id == AC_ID
+    facts.in_gate = at_core.is_in_gate(state)
     local np, ep = npc:position(), enemy:position()
-    memo.npc_pos, memo.enemy_pos = np, ep
+    facts.npc_pos, facts.enemy_pos = np, ep
     local dx, dz = ep.x - np.x, ep.z - np.z
     state.dist = math_sqrt(dx * dx + dz * dz)
-    return memo
+    return facts
 end
 
 -- The enemy's closing speed in m/s, his step since the last selection along the line from where he stood to me; the one writer of state.prev_enemy_*.
 -- Only the selection samples, so a debug end trace never shortens the interval; another enemy or a stale sample gives no speed and waits one check.
-local function _update_closing_speed(state, memo, tg)
+local function _update_closing_speed(state, facts, tg)
     local prev = state.prev_enemy_pos
-    local np, ep = memo.npc_pos, memo.enemy_pos
+    local np, ep = facts.npc_pos, facts.enemy_pos
     if prev and state.prev_enemy_id == state.enemy_id then
         local dt = (tg - state.prev_enemy_at) / 1000
         local lx, lz = np.x - prev.x, np.z - prev.z
         local line = math_sqrt(lx * lx + lz * lz)
         if dt > 0 and dt * 1000 <= SAMPLE_MAX_AGE_MS and line > 0 then
-            memo.closing_mps = ((ep.x - prev.x) * lx + (ep.z - prev.z) * lz) / line / dt
+            facts.closing_mps = ((ep.x - prev.x) * lx + (ep.z - prev.z) * lz) / line / dt
         end
     end
     if not prev then
@@ -147,68 +147,68 @@ local function _update_closing_speed(state, memo, tg)
     state.prev_enemy_at, state.prev_enemy_id = tg, state.enemy_id
 end
 
-local function _check_maneuver_need(maneuver, npc, enemy, state, tg)
+local function _find_trigger(maneuver, npc, enemy, state, tg)
     if not (maneuver and npc and enemy and maneuver.evaluate) then return nil end
-    local memo = _reset_memo(state, npc, enemy)
-    return maneuver.evaluate(npc, enemy, state, tg, memo)
+    local facts = _read_facts(state, npc, enemy)
+    return maneuver.evaluate(npc, enemy, state, tg, facts)
 end
 
-local function _format_maneuver_trace(maneuver, situation, stage)
-    return maneuver.name .. ":" .. (situation and (situation .. "/" .. stage) or stage)
+local function _format_maneuver_trace(maneuver, trigger, stage)
+    return maneuver.name .. ":" .. (trigger and (trigger .. "/" .. stage) or stage)
 end
 
--- Stuck guard: the same situation picked repeat_limit times within 2 m means the last maneuver changed nothing; vanilla keeps him until the world changes.
--- A maneuver that holds in place (holds = true in its entry) never moves him by design, so the guard does not count it; the loop guard still bounds it.
-local function _is_repeat_limited(state, maneuver, situation, npc_pos)
-    if REPEAT_LIMIT <= 0 or maneuver.holds then return false end
-    local stuck = state.repeat_situation == situation and state.repeat_pos ~= nil
-        and xmath.get_flat_dist(npc_pos, state.repeat_pos) <= REPEAT_MOVE_SQR
+-- Stuck guard: the same trigger picked stuck_limit times within 2 m means the last maneuver changed nothing; vanilla keeps him until the world changes.
+-- A maneuver that holds in place (is_stationary in its entry) never moves him by design, so the guard does not count it; the rate limit still bounds it.
+local function _is_stuck(state, maneuver, trigger, npc_pos)
+    if STUCK_LIMIT <= 0 or maneuver.is_stationary then return false end
+    local stuck = state.stuck_trigger == trigger and state.stuck_pos ~= nil
+        and xmath.get_flat_dist(npc_pos, state.stuck_pos) <= STUCK_MOVE_SQR
     if stuck then
-        state.repeat_count = state.repeat_count + 1
+        state.stuck_count = state.stuck_count + 1
     else
-        state.repeat_situation = situation
-        state.repeat_count = 1
-        state.repeat_pos = state.repeat_pos or vector()
+        state.stuck_trigger = trigger
+        state.stuck_count = 1
+        state.stuck_pos = state.stuck_pos or vector()
     end
-    state.repeat_pos:set(npc_pos)
-    if state.repeat_count <= REPEAT_LIMIT then return false end
-    at_debug.debug("[CMB] repeat id=%s name=%s situation=%s picks=%d - takeover suspended until the world changes",
-        show(state.id), show(state.name), show(situation), state.repeat_count or -1)
+    state.stuck_pos:set(npc_pos)
+    if state.stuck_count <= STUCK_LIMIT then return false end
+    at_debug.debug("[CMB] stuck id=%s name=%s trigger=%s picks=%d - takeover suspended until the world changes",
+        show(state.id), show(state.name), show(trigger), state.stuck_count or -1)
     return true
 end
 
--- Loop guard: at most window_limit starts of one maneuver per stalker in window_limit_sec; one who moves but never clears the need cannot loop it.
-local function _is_window_limited(state, maneuver)
-    if WINDOW_LIMIT <= 0 then return false end
-    local starts = state.window_starts
-    return starts ~= nil and starts:get_count(maneuver.name) >= WINDOW_LIMIT
+-- Rate limit: at most rate_limit starts of one maneuver per stalker in rate_limit_sec; one who moves but never clears the trigger cannot loop it.
+local function _is_rate_limited(state, maneuver)
+    if RATE_LIMIT <= 0 then return false end
+    local starts = state.rate_starts
+    return starts ~= nil and starts:get_count(maneuver.name) >= RATE_LIMIT
 end
 
-local function _add_window_start(state, maneuver)
-    if not state.window_starts then state.window_starts = xttltable.create_ttl_counter({ ttl = WINDOW_LIMIT_SEC }) end
-    state.window_starts:add(maneuver.name)
+local function _add_rate_start(state, maneuver)
+    if not state.rate_starts then state.rate_starts = xttltable.create_ttl_counter({ ttl = RATE_LIMIT_SEC }) end
+    state.rate_starts:add(maneuver.name)
 end
 
--- The filter's block for one maneuver, the stage that drops it: scope, toggle, window, then his held answer drawn last, so a filtered maneuver draws nothing.
-local function _check_filter_block(maneuver, state, memo, tg)
-    if maneuver.vs_actor then
-        if memo.actor_fight then return "scope" end
-    elseif not memo.in_gate then
+-- The filter's refusal of one maneuver, the stage that drops it: scope, toggle, rate, then his held answer drawn last, so a filtered maneuver draws nothing.
+local function _find_refusal(maneuver, state, facts, tg)
+    if maneuver.is_actor_only then
+        if facts.actor_fight then return "scope" end
+    elseif not facts.in_gate then
         return "scope"
     end
     if cfg[maneuver.toggle] == false then return "off" end
-    if _is_window_limited(state, maneuver) then return "window" end
+    if _is_rate_limited(state, maneuver) then return "rate" end
     if not at_faction.check_decision(state.id, maneuver.name, tg) then return "no" end
     return nil
 end
 
--- The filter before the walk, the at_mutants _filter_moves twin: all table or memo reads, so a filtered maneuver spends no candidate slot.
+-- The filter before the walk, the at_mutants _filter_moves twin: all table or facts reads, so a filtered maneuver spends no candidate slot.
 -- Each filtered maneuver names its stage in the trace.
-local function _filter_maneuvers(state, memo, maneuvers_trace, tg)
+local function _filter_maneuvers(state, facts, maneuvers_trace, tg)
     local wanted = 0
     for i = 1, #CATALOG do
         local maneuver = CATALOG[i]
-        local stage = _check_filter_block(maneuver, state, memo, tg)
+        local stage = _find_refusal(maneuver, state, facts, tg)
         if not stage then
             wanted = wanted + 1
             _order[wanted] = i
@@ -231,45 +231,45 @@ end
 local function _select_maneuver(npc, enemy, state, tg)
     if not at_faction.is_participant(npc) then return nil end
     if #CATALOG == 0 then return nil end
-    local memo = _reset_memo(state, npc, enemy)
-    _update_closing_speed(state, memo, tg)
-    memo.stalled = _compute_stalled(state, tg, memo.npc_pos, state.dist)
+    local facts = _read_facts(state, npc, enemy)
+    _update_closing_speed(state, facts, tg)
+    facts.stalled = _compute_stalled(state, tg, facts.npc_pos, state.dist)
     local tracing = at_debug.is_on()
     local walk_timer = xprofiler.new_if(tracing)
     walk_timer:start()
     local maneuvers_trace = tracing and {} or nil
-    local wanted = _filter_maneuvers(state, memo, maneuvers_trace, tg)
+    local wanted = _filter_maneuvers(state, facts, maneuvers_trace, tg)
     xmath.shuffle_back(_order, wanted)
     local limit = CANDIDATES
     if limit > wanted then limit = wanted end
-    local spent_maneuver, spent_vid, spent_situation
+    local picked_maneuver, picked_vid, picked_trigger
     for i = 1, limit do
         local maneuver = CATALOG[_order[i]]
-        local vid, situation, stage = _check_maneuver(maneuver, npc, enemy, state, tg, memo)
-        if tracing then maneuvers_trace[#maneuvers_trace + 1] = _format_maneuver_trace(maneuver, situation, stage) end
+        local vid, trigger, stage = _find_maneuver_destination(maneuver, npc, enemy, state, tg, facts)
+        if tracing then maneuvers_trace[#maneuvers_trace + 1] = _format_maneuver_trace(maneuver, trigger, stage) end
         if stage == STAGE_PICKED then
-            spent_maneuver, spent_vid, spent_situation = maneuver, vid, situation
+            picked_maneuver, picked_vid, picked_trigger = maneuver, vid, trigger
             break
         end
     end
     walk_timer:stop()
-    if tracing then at_maneuvers_logic.flush_can_lines(memo) end
+    if tracing then at_maneuvers_logic.flush_destination_lines(facts) end
     if tracing then
         state.maneuvers_trace = table_concat(maneuvers_trace, ",")
         state.walk_us = math_floor(walk_timer:get_us())
     end
-    if not spent_vid then return nil end
-    if _is_repeat_limited(state, spent_maneuver, spent_situation, memo.npc_pos) then
+    if not picked_vid then return nil end
+    if _is_stuck(state, picked_maneuver, picked_trigger, facts.npc_pos) then
         _release_cover(state)
         return nil
     end
-    state.trigger = spent_situation
-    return spent_maneuver, spent_vid
+    state.trigger = picked_trigger
+    return picked_maneuver, picked_vid
 end
 
-local function _clear_gate(state)
-    if state and state.gate then
-        state.gate = false
+local function _clear_takeover(state)
+    if state and state.is_taken_over then
+        state.is_taken_over = false
     end
 end
 
@@ -279,18 +279,18 @@ local function _get_state_mgr_target(id)
     return sm and sm.target_state or nil
 end
 
-local function _format_cleared_label(maneuver, need_cleared)
-    if maneuver and maneuver.need_recheck == false then return "-" end
-    return flag(need_cleared)
+local function _format_cleared_label(maneuver, trigger_cleared)
+    if maneuver and maneuver.has_trigger_recheck == false then return "-" end
+    return flag(trigger_cleared)
 end
 
--- For an end whose need still stands: the threat it names, whether that is the committed enemy, and his spot's openness toward that enemy.
-local function _format_exposure(npc, enemy, state, need_cleared)
-    if need_cleared ~= false then return "still=-" end
-    local staged = state.memo and state.memo.staged
+-- For an end whose trigger still holds: the threat it names, whether that is the committed enemy, and his spot's openness toward that enemy.
+local function _format_exposure(npc, enemy, state, trigger_cleared)
+    if trigger_cleared ~= false then return "still=-" end
+    local threat = state.facts and state.facts.threat
     local np, ep = npc:position(), enemy:position()
     local dir, lvid = vector():set(ep.x - np.x, ep.y - np.y, ep.z - np.z), npc:level_vertex_id()
-    return string_format("still=%s same=%s stand=%.2f crouch=%.2f", show(staged and staged:id()), flag(staged ~= nil and staged:id() == state.enemy_id),
+    return string_format("still=%s same=%s stand=%.2f crouch=%.2f", show(threat and threat:id()), flag(threat ~= nil and threat:id() == state.enemy_id),
         xcombat.get_stand_openness(lvid, dir), xcombat.get_crouch_openness(lvid, dir))
 end
 
@@ -298,14 +298,14 @@ local function _trace_end(state, tg, reason)
     local maneuver = state.maneuver
     local npc = xobject.get_go(state.id)
     local enemy = npc and xcombat.resolve_enemy(state.enemy_id)
-    local need_cleared
-    if maneuver and maneuver.need_recheck ~= false and state.trigger and enemy then
-        need_cleared = _check_maneuver_need(maneuver, npc, enemy, state, tg) == nil
+    local trigger_cleared
+    if maneuver and maneuver.has_trigger_recheck ~= false and state.trigger and enemy then
+        trigger_cleared = _find_trigger(maneuver, npc, enemy, state, tg) == nil
     end
-    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms need_cleared=%s reenters=%d %s %s",
+    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms trigger_cleared=%s reenters=%d %s %s",
         show(state.id), show(state.name), show(maneuver and maneuver.name), show(reason),
-        math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, need_cleared), state.reenters or 0,
-        _format_exposure(npc, enemy, state, need_cleared), npc and at_debug.format_body(npc) or "-")
+        math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, trigger_cleared), state.reenters or 0,
+        _format_exposure(npc, enemy, state, trigger_cleared), npc and at_debug.format_body(npc) or "-")
 end
 
 local function _stop_maneuver(state, tg, reason)
@@ -315,7 +315,7 @@ local function _stop_maneuver(state, tg, reason)
     state.escape_warned, state.turned_at = nil, nil
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
-    _clear_gate(state)
+    _clear_takeover(state)
     state.maneuver = nil
     state.dest = nil
     state.trigger = nil
@@ -356,7 +356,7 @@ local function _start_maneuver(npc)
     end
     state.granted_at = tg
     local enemy = xcombat.resolve_enemy(state.enemy_id)
-    if not enemy then _stop_maneuver(state, tg, "target_lost") return end
+    if not enemy then _stop_maneuver(state, tg, "enemy_lost") return end
     state.sent = xcombat.set_destination(npc, state.dest)
     local fire = _execute_state(npc, enemy, state)
     state.fire_seen = fire
@@ -379,7 +379,7 @@ SPEC = {
     gate = function(npc)
         if not cfg.combat_enabled then return false end
         local state = at_core.get_combat_record(npc:id())
-        return state ~= nil and state.gate == true
+        return state ~= nil and state.is_taken_over == true
     end,
     on_begin = _start_maneuver,
     on_release = _on_release,
@@ -389,25 +389,25 @@ local function _trace_decision(state, _enemy, result)
     if not at_debug.is_on() then return end
     if not (result or (state.maneuvers_trace and string_find(state.maneuvers_trace, "/", 1, true))) then return end
     state.enemy_name = xcreature.get_name(state.enemy_id)
-    at_debug.debug("[CMB] monitor id=%s name=%s target=%s(%s) distance=%.1f maneuvers=%s walk=%dus result=%s",
+    at_debug.debug("[CMB] monitor id=%s name=%s enemy=%s(%s) distance=%.1f maneuvers=%s walk=%dus result=%s",
         show(state.id), show(state.name), show(state.enemy_id), show(state.enemy_name), state.dist or -1,
         show(state.maneuvers_trace), state.walk_us or -1, result or "none")
 end
 
-local function _check_seize_block(npc)
+local function _find_takeover_refusal(npc)
     if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return "companion" end
     if not xgraft.register_takeover(npc, SPEC) then return "no_logic" end
-    local can_seize, seize_block = _can_seize(npc)
-    if not can_seize then return "cannot_seize", seize_block end
+    local can_take_over, why = _can_take_over(npc)
+    if not can_take_over then return why end
     if not at_core.can_start() then return "at_cap" end
     return nil
 end
 
---- Admit the picked maneuver through its budget bucket, stage the committed target, raise the gate.
-local function _try_seize(npc, state, maneuver, dest, tg)
-    local staged = state.memo and state.memo.staged
-    local target_id = (maneuver.vs_actor and AC_ID) or (staged and staged:id()) or state.enemy_id
-    local bucket = at_core.get_bucket("impose", target_id == AC_ID)
+--- Admit the picked maneuver through its budget bucket, make its threat his enemy, and take him over.
+local function _try_take_over(npc, state, maneuver, dest, tg)
+    local threat = state.facts and state.facts.threat
+    local enemy_id = (maneuver.is_actor_only and AC_ID) or (threat and threat:id()) or state.enemy_id
+    local bucket = at_core.get_bucket("impose", enemy_id == AC_ID)
     if not at_core.check_start(bucket) then
         _release_cover(state)
         at_debug.debug("[CMB] limited id=%s maneuver=%s bucket=%s",
@@ -415,25 +415,25 @@ local function _try_seize(npc, state, maneuver, dest, tg)
         return false
     end
     at_core.add_start(bucket)
-    _add_window_start(state, maneuver)
+    _add_rate_start(state, maneuver)
     if maneuver.has_inertia then at_faction.reset_decision_ttl(state.id, maneuver.name, tg) end
     xgraft.apply_takeover_block(npc)
-    state.gate = true
+    state.is_taken_over = true
     state.maneuver = maneuver
     state.dest = dest
     state.maneuver_at = nil
     state.begin_at = tg
-    state.enemy_id = target_id
+    state.enemy_id = enemy_id
     return true
 end
 
-local function _try_begin_maneuver(npc, state, tg)
-    if not _is_managed(npc) then state.fighting = false return end
+local function _run_selection(npc, state, tg)
+    if not _can_maneuver(npc) then state.fighting = false return end
 
     local enemy = state.best_enemy_id and xcombat.resolve_enemy(state.best_enemy_id) or nil
     if enemy and xcreature.is_wounded(enemy, state.best_enemy_id) then enemy = nil end
     state.fighting = _is_fighting(enemy, state, tg)
-    if not state.fighting then state.stall_set = false state.repeat_situation = nil return end
+    if not state.fighting then state.stall_set = false state.stuck_trigger = nil return end
     if at_debug.is_on() then state.name = npc:name() end
 
     if not enemy then
@@ -444,13 +444,13 @@ local function _try_begin_maneuver(npc, state, tg)
     state.enemy_id = enemy:id()
 
     if cfg.combat_emission_override and xlevel.is_surge() then
-        state.stall_set = false state.repeat_situation = nil
+        state.stall_set = false state.stuck_trigger = nil
         return
     end
-    if _check_seize_block(npc) then return end
+    if _find_takeover_refusal(npc) then return end
 
     local maneuver, dest = _select_maneuver(npc, enemy, state, tg)
-    if maneuver and not _try_seize(npc, state, maneuver, dest, tg) then maneuver = nil end
+    if maneuver and not _try_take_over(npc, state, maneuver, dest, tg) then maneuver = nil end
     _trace_decision(state, enemy, maneuver and maneuver.name)
 end
 
@@ -464,15 +464,15 @@ local function _check_sight_lost(state, maneuver, sight_id)
     state.sight_lost_count = (state.sight_lost_count or 0) + 1
     if state.sight_lost_count < 3 then return end
     state.sight_warned = true
-    at_debug.warn("[CMB] sight_lost id=%d maneuver=%s staged=%d sight=%d - committed-target sight lost (f015 regression)",
+    at_debug.warn("[CMB] sight_lost id=%d maneuver=%s threat=%d sight=%d - committed-target sight lost (f015 regression)",
         state.id, maneuver.name, state.enemy_id, sight_id)
 end
 
 -- One line per change of the resolved fire mid-maneuver (hold -> fire and back), so a log shows whether a walk ever shoots.
-local function _trace_fire(state, maneuver, fire, fire_gate, tg)
+local function _trace_fire(state, maneuver, fire, fire_reason, tg)
     if fire == state.fire_seen then return end
-    at_debug.debug("[CMB] fire id=%s maneuver=%s from=%s to=%s gate=%s since_begin=%dms",
-        show(state.id), show(maneuver.name), show(state.fire_seen), show(fire), show(fire_gate),
+    at_debug.debug("[CMB] fire id=%s maneuver=%s from=%s to=%s reason=%s since_begin=%dms",
+        show(state.id), show(maneuver.name), show(state.fire_seen), show(fire), show(fire_reason),
         math_floor(tg - (state.begin_at or tg)))
     state.fire_seen = fire
 end
@@ -499,9 +499,9 @@ local function _update_maneuver(npc, state, tg)
         local sight_id = xcombat.get_sight_target(npc)
         if enemy then _check_sight_lost(state, maneuver, sight_id) end
     end
-    local fire, fire_gate = maneuver.execute(npc, enemy, state, tg)
+    local fire, fire_reason = maneuver.execute(npc, enemy, state, tg)
     if not at_debug.is_on() then return end
-    _trace_fire(state, maneuver, fire, fire_gate, tg)
+    _trace_fire(state, maneuver, fire, fire_reason, tg)
     local target = _get_state_mgr_target(state.id)
     if target ~= state.target_seen then
         at_debug.debug("[CMB] target_change id=%s maneuver=%s from=%s to=%s held=%dms",
@@ -521,15 +521,15 @@ local function _get_end_reason(npc, enemy, state, tg)
     return nil
 end
 
-local function _try_end_maneuver(npc, state, tg)
-    if not _is_managed(npc) then _stop_maneuver(state, tg, "disabled") return end
+local function _try_stop_maneuver(npc, state, tg)
+    if not _can_maneuver(npc) then _stop_maneuver(state, tg, "disabled") return end
     if cfg.combat_emission_override and xlevel.is_surge() then _stop_maneuver(state, tg, "surge") return end
     if state.maneuver_at and state.maneuver.has_inertia then at_faction.reset_decision_ttl(state.id, state.maneuver.name, tg) end
     local enemy
     if state.maneuver and state.maneuver_at then
         enemy = xcombat.resolve_enemy(state.enemy_id)
         if not enemy then
-            _stop_maneuver(state, tg, "target_lost")
+            _stop_maneuver(state, tg, "enemy_lost")
             return
         end
     end
@@ -562,16 +562,16 @@ local function _update_hold(npc, state, tg)
     _apply_hold(npc, state, hold, why or "released")
 end
 
-local function _build_checks()
-    BEGIN_CHECK  = { name = "begin_maneuver",  period = BEGIN_PERIOD_MS,  run = _try_begin_maneuver }
-    UPDATE_CHECK = { name = "update_maneuver", period = UPDATE_PERIOD_MS, run = _update_maneuver    }
-    END_CHECK    = { name = "end_maneuver",    period = END_PERIOD_MS,    run = _try_end_maneuver   }
+local function _build_phases()
+    SELECT_PHASE = { name = "select", period = SELECT_PERIOD_MS, run = _run_selection     }
+    UPDATE_PHASE = { name = "update", period = UPDATE_PERIOD_MS, run = _update_maneuver    }
+    END_PHASE    = { name = "end",    period = END_PERIOD_MS,    run = _try_stop_maneuver }
 end
 
-local function _run_check(check, npc, state, tg)
-    if tg - (state.ran_at[check.name] or 0) < check.period then return end
-    state.ran_at[check.name] = tg
-    check.run(npc, state, tg)
+local function _run_phase(phase, npc, state, tg)
+    if tg - (state.ran_at[phase.name] or 0) < phase.period then return end
+    state.ran_at[phase.name] = tg
+    phase.run(npc, state, tg)
 end
 
 local function _register_graft(npc)
@@ -596,19 +596,19 @@ end
 
 local function _load_config()
     local read_int, read_float, ini = at_core.create_config_reader(LTX_PATH, LTX_SECTION)
-    BEGIN_PERIOD_MS     = read_int("begin_period_ms",     600)
+    SELECT_PERIOD_MS     = read_int("select_period_ms",     600)
     UPDATE_PERIOD_MS    = read_int("update_period_ms",    200)
     END_PERIOD_MS       = read_int("end_period_ms",       200)
     HIT_FIGHT_MS        = read_int("hit_fight_ms",        5000)
     MANEUVER_CAP_MS     = read_int("maneuver_max_ms",     8000)
-    SAMPLE_MAX_AGE_MS   = 2 * BEGIN_PERIOD_MS
+    SAMPLE_MAX_AGE_MS   = 2 * SELECT_PERIOD_MS
     STALL_MS       = read_int("stall_ms",        4000)
     local move_m   = read_float("stall_move_m",  2)
     STALL_MOVE_SQR = move_m * move_m
     STALL_CLOSE_M  = read_float("stall_close_m", 2)
-    REPEAT_LIMIT        = read_int("repeat_limit", 3)
-    WINDOW_LIMIT        = read_int("window_limit", 6)
-    WINDOW_LIMIT_SEC    = read_int("window_limit_sec", 60)
+    STUCK_LIMIT        = read_int("stuck_limit", 3)
+    RATE_LIMIT        = read_int("rate_limit", 6)
+    RATE_LIMIT_SEC    = read_int("rate_limit_sec", 60)
     CANDIDATES          = read_int("candidates", 3)
     for i = 1, #QUEUE_KINDS do
         local kind = QUEUE_KINDS[i]
@@ -644,7 +644,7 @@ local function _load_config()
             at_debug.warn("[CMB] catalog entry %s has no facing and is dropped", tostring(entry.name))
         end
     end
-    _build_checks()
+    _build_phases()
 end
 
 local function _on_first_update()
@@ -660,26 +660,26 @@ function get_maneuver(id)
     return state and state.maneuver and state.maneuver.name
 end
 
---- Evaluate a maneuver start for an NPC with no open gate (at_core's loop, every pass; the begin decision self-throttles to begin_period_ms).
+--- Select a maneuver for a stalker not taken over (at_core's loop, every pass; the selection self-throttles to select_period_ms).
 function try_maneuver(npc, state, now)
     _update_hold(npc, state, now)
-    _run_check(BEGIN_CHECK, npc, state, now)
+    _run_phase(SELECT_PHASE, npc, state, now)
 end
 
 --- Drive the open maneuver and check its end (at_core's loop, every pass).
 function run_maneuver(npc, state, now)
     _update_hold(npc, state, now)
-    _run_check(UPDATE_CHECK, npc, state, now)
-    _run_check(END_CHECK, npc, state, now)
+    _run_phase(UPDATE_PHASE, npc, state, now)
+    _run_phase(END_PHASE, npc, state, now)
 end
 
---- Release everything Maneuvers holds on one NPC: movement hold, open maneuver, gate, claimed cover (at_core's teardown, why = died|destroy|unregister).
+--- Release everything Maneuvers holds on one NPC: movement hold, open maneuver, takeover, claimed cover (at_core's teardown, why = died|destroy|unregister).
 function clear_npc(npc, state, why, now)
     if state.move_hold then
         if npc then _apply_hold(npc, state, false, why) else state.move_hold = nil end
     end
     if state.maneuver then _stop_maneuver(state, now, why) end
-    _clear_gate(state)
+    _clear_takeover(state)
     _release_cover(state)
 end
 

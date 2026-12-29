@@ -42,13 +42,13 @@ local _mob = {}
 local _mob_ms, _mob_n = 0, 0
 local _mut_dmg, _mut_hits, _mut_t0 = 0, 0, 0
 
--- The mutant driver column with its gate suffix ("PUNISHING LEAP[int, pers, wild]"); "-" when idle.
+-- The mutant driver column with its influence suffix ("PUNISHING LEAP[int, pers, wild]"); "-" when idle.
 local function _format_mob_driver(id, driver)
     if not driver or driver == "-" then return "-" end
     local rec = at_mutants.get_mutant_record(id)
-    local gate = rec and rec.gate
-    if not gate then return driver end
-    return driver .. "[" .. gate .. "]"
+    local influence = rec and rec.influence
+    if not influence then return driver end
+    return driver .. "[" .. influence .. "]"
 end
 
 local function _on_actor_hit(_obj, amount, _local_direction, who, _bone_index)

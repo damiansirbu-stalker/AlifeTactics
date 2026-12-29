@@ -104,7 +104,7 @@ local function _run_record(npc, state, now, actor_pos)
     end
     state.actor_dist_sqr = actor_pos and actor_pos:distance_to_sqr(npc:position()) or nil
     _update_best_enemy(npc, state, now)
-    if state.gate == true then
+    if state.is_taken_over == true then
         at_maneuvers.run_maneuver(npc, state, now)
     else
         at_maneuvers.try_maneuver(npc, state, now)

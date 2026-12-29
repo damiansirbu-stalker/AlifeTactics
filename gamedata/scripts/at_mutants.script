@@ -17,10 +17,10 @@ local BURER           = "burer"
 local CONTROLLER      = "controller"
 local POLTERGEIST     = "poltergeist"
 local AURA_NAMES      = { "psy", "radiation", "fire" }
-local GATE            = "int, pers"
-local GATE_WILD       = "int, pers, wild"
--- The inverse gate: a panic move checks 1 - Intelligence on its own. inv_ is the AlifePlus trait prefix for 1 - value (ap_ext_const.script INV_).
-local GATE_PANIC      = "inv_int, pers, wild"
+local INFLUENCE            = "int, pers"
+local INFLUENCE_WILD       = "int, pers, wild"
+-- The inverse influence: a panic move checks 1 - Intelligence on its own. inv_ is the AlifePlus trait prefix for 1 - value (ap_ext_const.script INV_).
+local INFLUENCE_PANIC      = "inv_int, pers, wild"
 local MOVE_HIGH_LEAP      = "high_leap"
 local MOVE_PUNISHING_LEAP = "punishing_leap"
 local MOVE_HUNTING_LEAP   = "hunting_leap"
@@ -69,11 +69,11 @@ local PANIC_MOVES = { flee = true }
 -- The leaps a species may carry; any one of them makes the mutant a leaper that rolls its leap numbers at adoption.
 local LEAP_MOVES = { "high_leap", "punishing_leap", "hunting_leap", "feral_leap", "catching_leap", "cutoff_leap", "closing_leap" }
 
--- The gate token each fired move prints: every leap carries wild, because Wild spreads its force at adoption.
-local MOVE_GATES = {
-    high_leap = GATE_WILD, punishing_leap = GATE_WILD, hunting_leap = GATE_WILD, feral_leap = GATE_WILD,
-    catching_leap = GATE_WILD, cutoff_leap = GATE_WILD, closing_leap = GATE_WILD,
-    flee = GATE_PANIC, backstrike = GATE,
+-- The influence token each fired move prints: every leap carries wild, because Wild spreads its force at adoption.
+local MOVE_INFLUENCES = {
+    high_leap = INFLUENCE_WILD, punishing_leap = INFLUENCE_WILD, hunting_leap = INFLUENCE_WILD, feral_leap = INFLUENCE_WILD,
+    catching_leap = INFLUENCE_WILD, cutoff_leap = INFLUENCE_WILD, closing_leap = INFLUENCE_WILD,
+    flee = INFLUENCE_PANIC, backstrike = INFLUENCE,
 }
 
 local _states = {}
@@ -443,7 +443,7 @@ local function _add_mutant(mob, id, now)
         tick_now = now,
         driver = "-",
         moves = moves,
-        memo = {},
+        facts = {},
         move_buf = {},
         ready_at = {},
         flee_until = 0,
@@ -557,22 +557,22 @@ local function _get_enemy_velocity(rec, enemy, is_actor)
     return rec.enemy_vx, rec.enemy_vz
 end
 
--- Stamp the driver label, the move's gate, and the fire time; the HUD reads them.
+-- Stamp the driver label, the move's influence, and the fire time; the HUD reads them.
 local function _log_fire(rec, move, dist, detail)
-    local gate = MOVE_GATES[move] or GATE
+    local influence = MOVE_INFLUENCES[move] or INFLUENCE
     rec.driver = move:gsub("_", " "):upper()
     rec.fired_move = move
     rec.fired_kind = FIRED_CALLED
-    rec.gate = gate
+    rec.influence = influence
     rec.fired_at = rec.tick_now
     if at_debug.is_on() then
-        at_debug.debug("[MUT] FIRE id=%d move=%s d=%.1f%s gate=%s", rec.id, move, dist, detail or "", gate)
+        at_debug.debug("[MUT] FIRE id=%d move=%s d=%.1f%s influence=%s", rec.id, move, dist, detail or "", influence)
     end
 end
 
--- A move refused by its block check: the cause goes to the trace, the selection walks on.
-local function _log_block(rec, move, cause)
-    if at_debug.is_on() then at_debug.debug("[MUT] BLOCK id=%d move=%s cause=%s", rec.id, move, cause) end
+-- A move refused by its refusal check: the cause goes to the trace, the selection walks on.
+local function _log_refusal(rec, move, cause)
+    if at_debug.is_on() then at_debug.debug("[MUT] REFUSAL id=%d move=%s cause=%s", rec.id, move, cause) end
     return false
 end
 
@@ -584,7 +584,7 @@ local function _check_shaped(rec, move)
 end
 
 --- Stamp an engine-fired move (run-attack, backstrike, gravi) so the trace, HUD and manifest see it; fired outside the beat, so time_global not tick_now.
---- No gate: the HUD files a gated row as AT-driven. A gravi blast inside our own force window keeps the stamp _try_gravity wrote.
+--- No influence: the HUD files a row with one as AT-driven. A gravi blast inside our own force window keeps the stamp _try_gravity wrote.
 local function _log_engine_fire(mob, move)
     local rec = mob and _states[mob:id()]
     if not rec then return end
@@ -592,7 +592,7 @@ local function _log_engine_fire(mob, move)
     rec.driver = move:gsub("_", " "):upper()
     rec.fired_move = move
     rec.fired_kind = _check_shaped(rec, move) and FIRED_SHAPED or FIRED_ENGINE
-    rec.gate = nil
+    rec.influence = nil
     rec.fired_at = time_global()
     if at_debug.is_on() then
         at_debug.debug("[MUT] FIRE id=%d move=%s by=%s d=%.1f", rec.id, move, rec.fired_kind, rec.dist or -1)
@@ -630,69 +630,69 @@ end
 
 -- The gate every leap shares after its premise: the [leap] min_m floor (a perch leap passes near_ok), a body free of a jump, then the sight gate.
 -- Cooldowns are filtered before the walk; the mod owns the pacing because the game's own jump cooldown is 0 on the chimera and lurker.
-local function _check_leap_block(mob, rec, now, near_ok)
-    if not near_ok and rec.memo.dist < _tun_num.leap_min_m then return "near" end
+local function _find_leap_refusal(mob, rec, now, near_ok)
+    if not near_ok and rec.facts.dist < _tun_num.leap_min_m then return "near" end
     if xmonster.is_monster_jumping(mob) then return "jumping" end
-    local can_leap, leap_block = _can_leap(mob, rec.memo.enemy, now)
+    local can_leap, leap_block = _can_leap(mob, rec.facts.enemy, now)
     if not can_leap then return leap_block end
     return nil
 end
 
 -- Perched: the enemy above the mutant and inside its jump reach, standing [premises] above_m higher (the dog standard) or off the navmesh past perch_gap_m.
 -- Below the mutant or past the reach is never a perch, however the mesh reads there (field 2026-11-17: leaps at 26 and 40 m, at a player 1.2 m lower).
-local function _is_enemy_perched(rec, memo)
-    if memo.dist > rec.reach_m then return false end
-    local dy = memo.enemy_pos.y - memo.mob_pos.y
+local function _is_enemy_perched(rec, facts)
+    if facts.dist > rec.reach_m then return false end
+    local dy = facts.enemy_pos.y - facts.mob_pos.y
     if dy <= 0 then return false end
-    return dy > _tun_num.above_m or xcombat.is_off_navmesh(memo.enemy, _tun_num.perch_gap_sqr)
+    return dy > _tun_num.above_m or xcombat.is_off_navmesh(facts.enemy, _tun_num.perch_gap_sqr)
 end
 
 -- High leap: the jump up at a perched enemy on a rock or ledge, the standard of the game's own dog (dog.cpp:410-422).
-local function _check_high_leap_block(mob, rec, now)
-    if not _is_enemy_perched(rec, rec.memo) then return "level" end
-    return _check_leap_block(mob, rec, now, true)
+local function _find_high_leap_refusal(mob, rec, now)
+    if not _is_enemy_perched(rec, rec.facts) then return "level" end
+    return _find_leap_refusal(mob, rec, now, true)
 end
 
 -- Punishing leap: the enemy aims at the mutant (a wind-up hands them the shot) or cannot answer (reloading, turned away).
-local function _check_punishing_leap_block(mob, rec, now)
-    local memo = rec.memo
-    if not (memo.aiming or memo.vulnerable) then return "calm" end
-    return _check_leap_block(mob, rec, now)
+local function _find_punishing_leap_refusal(mob, rec, now)
+    local facts = rec.facts
+    if not (facts.aiming or facts.vulnerable) then return "calm" end
+    return _find_leap_refusal(mob, rec, now)
 end
 
 -- The four moving-enemy leaps share one premise, the enemy moved over [motion] move_min_m since the last beat (Personality tells them apart, user 2026-11-15).
 -- Hunting and Feral steer toward it in flight, Catching and Cutoff aim ahead of it; Hunting and Catching wind up first.
-local function _check_moving_leap_block(mob, rec, now)
-    if not rec.memo.moving then return "still" end
-    return _check_leap_block(mob, rec, now)
+local function _find_moving_leap_refusal(mob, rec, now)
+    if not rec.facts.moving then return "still" end
+    return _find_leap_refusal(mob, rec, now)
 end
 
 -- Closing leap: a perched enemy inside the reach ([closing_leap] aim_max_m, the sucker has no band), or the aiming player past the charge band.
 -- Only the player counts as aiming, since a stalker cannot see it beyond full visibility.
-local function _check_closing_leap_block(mob, rec, now)
-    local memo = rec.memo
-    if _is_enemy_perched(rec, memo) then return _check_leap_block(mob, rec, now, true) end
-    if memo.dist > _tun_num.closing_max_m then return "far" end
-    if not (memo.is_actor and memo.aiming) then return "calm" end
-    if memo.dist < _tun_num.closing_min_m then return "near" end
-    return _check_leap_block(mob, rec, now, false)
+local function _find_closing_leap_refusal(mob, rec, now)
+    local facts = rec.facts
+    if _is_enemy_perched(rec, facts) then return _find_leap_refusal(mob, rec, now, true) end
+    if facts.dist > _tun_num.closing_max_m then return "far" end
+    if not (facts.is_actor and facts.aiming) then return "calm" end
+    if facts.dist < _tun_num.closing_min_m then return "near" end
+    return _find_leap_refusal(mob, rec, now, false)
 end
 
--- The Closing leap gate's inputs beside its block line: who the enemy is, its height over the mob, the distance and the aim read.
+-- The Closing leap gate's inputs beside its refusal line: who the enemy is, its height over the mob, the distance and the aim read.
 local function _trace_closing_inputs(mob, rec)
-    local memo = rec.memo
-    local enemy = memo.enemy
+    local facts = rec.facts
+    local enemy = facts.enemy
     local dy = enemy and (enemy:position().y - mob:position().y) or -99
     at_debug.debug("[MUT] closing id=%d enemy=%s actor=%s dy=%.2f offmesh=%s d=%.1f aim=%s",
-        rec.id, tostring(enemy and enemy:id()), tostring(memo.is_actor), dy,
-        tostring(xcombat.is_off_navmesh(enemy, _tun_num.perch_gap_sqr)), memo.dist or -1, tostring(memo.aiming))
+        rec.id, tostring(enemy and enemy:id()), tostring(facts.is_actor), dy,
+        tostring(xcombat.is_off_navmesh(enemy, _tun_num.perch_gap_sqr)), facts.dist or -1, tostring(facts.aiming))
 end
 
 -- The Cutoff leap aim point: the enemy's position advanced by its velocity over the engine's own flight time, scaled by the lead gain.
 -- One fixed-point pass (time the unled point, lead, time the led point), the offset capped, and a point off the navmesh falls back to the unled one.
-local function _compute_lead_point(mob, rec, memo, force)
-    local pos = memo.enemy_pos
-    local vx, vz = memo.vel_x, memo.vel_z
+local function _compute_lead_point(mob, rec, facts, force)
+    local pos = facts.enemy_pos
+    local vx, vz = facts.vel_x, facts.vel_z
     if not vx then return pos, 0 end
     local gain = rec.lead_gain
     local time_s = xmonster.compute_jump_time(mob, pos, force)
@@ -722,8 +722,8 @@ end
 -- The shared leap launch: the start cap, the claw clear, the optional steering, the engine jump, the unled retry, the restore.
 -- order = { target, force, steered, lead_m }; feasibility is the can_jump mirror in xmonster.try_monster_jump.
 local function _execute_leap(mob, rec, move, now, order)
-    local memo = rec.memo
-    if not _check_start(memo.is_actor, now) then return _log_block(rec, move, "caps") end
+    local facts = rec.facts
+    if not _check_start(facts.is_actor, now) then return _log_refusal(rec, move, "caps") end
     local aim
     if order.steered then
         aim = _select_band(_tun_num.adapt_min, _tun_num.adapt_max)
@@ -733,7 +733,7 @@ local function _execute_leap(mob, rec, move, now, order)
     local target, lead_m = order.target, order.lead_m
     local fired, refusal = xmonster.try_monster_jump(mob, target, order.force, _build_launch(rec, launch))
     if not fired and lead_m > 0 then
-        target, lead_m = memo.enemy_pos, 0
+        target, lead_m = facts.enemy_pos, 0
         fired, refusal = xmonster.try_monster_jump(mob, target, order.force, _build_launch(rec, launch))
     end
     if aim then
@@ -742,16 +742,16 @@ local function _execute_leap(mob, rec, move, now, order)
     end
     if not fired then
         if not at_debug.is_on() then return false end
-        return _log_block(rec, move, ("refused_%s d=%.1f dy=%.2f"):format(tostring(refusal), memo.dist, memo.enemy_pos.y - memo.mob_pos.y))
+        return _log_refusal(rec, move, ("refused_%s d=%.1f dy=%.2f"):format(tostring(refusal), facts.dist, facts.enemy_pos.y - facts.mob_pos.y))
     end
     _add_fired(rec, move, now)
     if at_debug.is_on() then
         local time_s = xmonster.compute_jump_time(mob, target, order.force) or 0
         _start_strike(rec, move, now, order.force, time_s)
-        _log_fire(rec, move, memo.dist, (" force=%.2f lead=%.2f T=%.2f%s"):format(order.force, lead_m, time_s,
+        _log_fire(rec, move, facts.dist, (" force=%.2f lead=%.2f T=%.2f%s"):format(order.force, lead_m, time_s,
             aim and (" aim=%.2f"):format(aim) or ""))
     else
-        _log_fire(rec, move, memo.dist)
+        _log_fire(rec, move, facts.dist)
     end
     return true
 end
@@ -765,78 +765,78 @@ end
 -- High leap: the jump up at an enemy above the mutant, the one leap the vanilla dog test aims at a perch (dog.cpp:410-422).
 -- It keeps the species wind-up and flies at the mutant's own force, like every leap (field 2026-11-17: pinned at the basis it lobbed, 1.5 s for 8 m).
 local function _try_high_leap(mob, rec, _move, now)
-    local block = _check_high_leap_block(mob, rec, now)
-    if block then return _log_block(rec, MOVE_HIGH_LEAP, block) end
-    return _execute_leap(mob, rec, MOVE_HIGH_LEAP, now, _build_order(rec.memo.enemy_pos, rec.leap_force, false, 0))
+    local refusal = _find_high_leap_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, MOVE_HIGH_LEAP, refusal) end
+    return _execute_leap(mob, rec, MOVE_HIGH_LEAP, now, _build_order(rec.facts.enemy_pos, rec.leap_force, false, 0))
 end
 
 -- Punishing leap: the instant pounce at where the enemy stands.
 local function _try_punishing_leap(mob, rec, _move, now)
-    local block = _check_punishing_leap_block(mob, rec, now)
-    if block then return _log_block(rec, MOVE_PUNISHING_LEAP, block) end
-    return _execute_leap(mob, rec, MOVE_PUNISHING_LEAP, now, _build_order(rec.memo.enemy_pos, rec.leap_force, false, 0))
+    local refusal = _find_punishing_leap_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, MOVE_PUNISHING_LEAP, refusal) end
+    return _execute_leap(mob, rec, MOVE_PUNISHING_LEAP, now, _build_order(rec.facts.enemy_pos, rec.leap_force, false, 0))
 end
 
 -- Hunting leap: the wind-up pounce that steers in flight toward the enemy's live position; the steering engages once the glide starts (control_jump.cpp:308).
 local function _try_hunting_leap(mob, rec, _move, now)
-    local block = _check_moving_leap_block(mob, rec, now)
-    if block then return _log_block(rec, MOVE_HUNTING_LEAP, block) end
-    return _execute_leap(mob, rec, MOVE_HUNTING_LEAP, now, _build_order(rec.memo.enemy_pos, rec.leap_force, true, 0))
+    local refusal = _find_moving_leap_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, MOVE_HUNTING_LEAP, refusal) end
+    return _execute_leap(mob, rec, MOVE_HUNTING_LEAP, now, _build_order(rec.facts.enemy_pos, rec.leap_force, true, 0))
 end
 
 -- Feral leap: the instant pounce that steers in flight toward the enemy's live position.
 local function _try_feral_leap(mob, rec, _move, now)
-    local block = _check_moving_leap_block(mob, rec, now)
-    if block then return _log_block(rec, MOVE_FERAL_LEAP, block) end
-    return _execute_leap(mob, rec, MOVE_FERAL_LEAP, now, _build_order(rec.memo.enemy_pos, rec.leap_force, true, 0))
+    local refusal = _find_moving_leap_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, MOVE_FERAL_LEAP, refusal) end
+    return _execute_leap(mob, rec, MOVE_FERAL_LEAP, now, _build_order(rec.facts.enemy_pos, rec.leap_force, true, 0))
 end
 
 -- Catching leap: the wind-up pounce at where the enemy will be, with no steering; the lead counts the flight only, not the crouch (m35, the wind-up probe).
 local function _try_catching_leap(mob, rec, _move, now)
-    local block = _check_moving_leap_block(mob, rec, now)
-    if block then return _log_block(rec, MOVE_CATCHING_LEAP, block) end
-    local target, lead_m = _compute_lead_point(mob, rec, rec.memo, rec.leap_force)
+    local refusal = _find_moving_leap_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, MOVE_CATCHING_LEAP, refusal) end
+    local target, lead_m = _compute_lead_point(mob, rec, rec.facts, rec.leap_force)
     return _execute_leap(mob, rec, MOVE_CATCHING_LEAP, now, _build_order(target, rec.leap_force, false, lead_m))
 end
 
 -- Cutoff leap: the instant pounce at where the enemy will be, with no steering (steering homes on the live position and undoes the lead).
 local function _try_cutoff_leap(mob, rec, _move, now)
-    local block = _check_moving_leap_block(mob, rec, now)
-    if block then return _log_block(rec, MOVE_CUTOFF_LEAP, block) end
-    local target, lead_m = _compute_lead_point(mob, rec, rec.memo, rec.leap_force)
+    local refusal = _find_moving_leap_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, MOVE_CUTOFF_LEAP, refusal) end
+    local target, lead_m = _compute_lead_point(mob, rec, rec.facts, rec.leap_force)
     return _execute_leap(mob, rec, MOVE_CUTOFF_LEAP, now, _build_order(target, rec.leap_force, false, lead_m))
 end
 
 -- Closing leap: the bloodsucker's gap-closer, which never hits in the air (its jump hit range never loads); its claws strike after it lands.
 local function _try_closing_leap(mob, rec, _move, now)
-    local block = _check_closing_leap_block(mob, rec, now)
-    if block then
+    local refusal = _find_closing_leap_refusal(mob, rec, now)
+    if refusal then
         if at_debug.is_on() then _trace_closing_inputs(mob, rec) end
-        return _log_block(rec, MOVE_CLOSING_LEAP, block)
+        return _log_refusal(rec, MOVE_CLOSING_LEAP, refusal)
     end
-    return _execute_leap(mob, rec, MOVE_CLOSING_LEAP, now, _build_order(rec.memo.enemy_pos, rec.leap_force, false, 0))
+    return _execute_leap(mob, rec, MOVE_CLOSING_LEAP, now, _build_order(rec.facts.enemy_pos, rec.leap_force, false, 0))
 end
 
 -- Flee gates: hurt, far enough to disengage, an escape route, then not nose-on to the enemy (its cooldown is filtered before the walk).
-local function _check_flee_block(mob, rec, _now)
+local function _find_flee_refusal(mob, rec, _now)
     if xmonster.get_monster_health(mob) > _tun_num.survival_frac then return "healthy" end
-    local memo = rec.memo
-    if memo.dist < _tun_num.flee_min_m then return "near" end
+    local facts = rec.facts
+    if facts.dist < _tun_num.flee_min_m then return "near" end
     if not _runaway_id then return "no_runaway" end
-    if xcombat.is_facing(mob, memo.enemy_pos, _tun_num.flee_face_cone) then return "facing" end
+    if xcombat.is_facing(mob, facts.enemy_pos, _tun_num.flee_face_cone) then return "facing" end
     return nil
 end
 
 -- Rout out of melee reach: a committed fixed-timer window, outside the player throttle (not an offensive move).
 local function _try_flee(mob, rec, _move, now)
-    local block = _check_flee_block(mob, rec, now)
-    if block then return _log_block(rec, "flee", block) end
-    local memo = rec.memo
+    local refusal = _find_flee_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, "flee", refusal) end
+    local facts = rec.facts
     local hold = _select_band(_tun_num.survival_hold_min, _tun_num.survival_hold_max)
     rec.flee_until = now + hold
     _flee_recs[rec.id] = rec
     _add_fired(rec, "flee", now)
-    _log_fire(rec, "flee", memo.dist, (" hold=%dms"):format(hold))
+    _log_fire(rec, "flee", facts.dist, (" hold=%dms"):format(hold))
     return true
 end
 
@@ -848,7 +848,7 @@ end
 
 -- The claw gates on the contact lane: the cheap record fields first, then the live reach and facing, then the engine-state gate.
 -- It records the live target and distance on rec.contact_pos and rec.contact_dist for the launch.
-local function _check_claw_block(mob, rec, now)
+local function _find_claw_refusal(mob, rec, now)
     if not _check_cooldown(rec, MOVE_CLAW, now) then return "cooldown" end
     if not _check_cooldown(rec, COOLDOWN_ANY, now) then return COOLDOWN_ANY end
     if not rec.dist or rec.dist > _tun_num.claw_near_m then return "far" end
@@ -871,7 +871,7 @@ end
 -- The page toggle, then the opening, then the held claw answer; any contact stamps the gap, so a contact inside it never reads the answer.
 local function _try_claw(mob, rec, now)
     if not _check_toggle(rec, MOVE_CLAW) then return end
-    if _check_claw_block(mob, rec, now) then return end
+    if _find_claw_refusal(mob, rec, now) then return end
     _add_cooldown(rec, MOVE_CLAW, now)
     if not _check_decision(rec, MOVE_CLAW, now) then return end
     local fired = xmonster.try_monster_jump(mob, rec.contact_pos, rec.leap_basis, _build_launch(rec, LAUNCH_INSTANT))
@@ -886,35 +886,35 @@ end
 
 -- Gravity gates: the enemy not shooting at the burer (shield-safe) unless vulnerable, the burer's own range band, line of sight, then facing.
 -- force_gravi bypasses the engine gravi gate (burer_state_attack_gravi_inline.h:81), so the band, LOS and facing are hoisted here.
-local function _check_gravity_block(mob, rec)
-    local memo = rec.memo
-    if not memo.vulnerable and xcombat.is_enemy_watching(memo.enemy, mob, _tun_num.threat_cone) then return "watched" end
-    if rec.gravi_max and (memo.dist > rec.gravi_max or memo.dist < (rec.gravi_min or 0)) then return "range" end
-    if not xcombat.can_see(mob, memo.enemy) then return "unseen" end
-    if not xcombat.is_facing(mob, memo.enemy_pos, _tun_num.gravity_cone) then return "facing" end
+local function _find_gravity_refusal(mob, rec)
+    local facts = rec.facts
+    if not facts.vulnerable and xcombat.is_enemy_watching(facts.enemy, mob, _tun_num.threat_cone) then return "watched" end
+    if rec.gravi_max and (facts.dist > rec.gravi_max or facts.dist < (rec.gravi_min or 0)) then return "range" end
+    if not xcombat.can_see(mob, facts.enemy) then return "unseen" end
+    if not xcombat.is_facing(mob, facts.enemy_pos, _tun_num.gravity_cone) then return "facing" end
     return nil
 end
 
 -- The burer forced gravi throw, shield-safe by the trigger: a vulnerable or back-turned player is not shooting, so the burer's shield is never wanted.
 -- Its [cooldown] row paces it with the engine's own throws (the relay stamps the same key); the engine cooldown bypass of force_gravi stays.
 local function _try_gravity(mob, rec, _move, now)
-    local memo = rec.memo
-    local block = _check_gravity_block(mob, rec)
-    if block then return _log_block(rec, MOVE_GRAVITY, block) end
-    if not _check_start(memo.is_actor, now) then return _log_block(rec, MOVE_GRAVITY, "caps") end
-    if not xmonster.set_burer_gravi_force(mob, true) then return _log_block(rec, MOVE_GRAVITY, "refused") end
+    local facts = rec.facts
+    local refusal = _find_gravity_refusal(mob, rec)
+    if refusal then return _log_refusal(rec, MOVE_GRAVITY, refusal) end
+    if not _check_start(facts.is_actor, now) then return _log_refusal(rec, MOVE_GRAVITY, "caps") end
+    if not xmonster.set_burer_gravi_force(mob, true) then return _log_refusal(rec, MOVE_GRAVITY, "refused") end
     rec.gravity_release = now + _tun_num.gravity_release
     _add_fired(rec, MOVE_GRAVITY, now)
-    _log_fire(rec, MOVE_GRAVITY, memo.dist)
+    _log_fire(rec, MOVE_GRAVITY, facts.dist)
     return true
 end
 
 -- Cloak gates: outside strike reach, aimed at or recently hit, then fully visible; the hit flag rides back for the trace.
-local function _check_cloak_block(mob, rec, now)
-    local memo = rec.memo
-    if memo.dist <= _tun_num.cloak_melee_m then return "melee" end
+local function _find_cloak_refusal(mob, rec, now)
+    local facts = rec.facts
+    if facts.dist <= _tun_num.cloak_melee_m then return "melee" end
     local hit = rec.hit_at and (now - rec.hit_at) < _tun_num.cloak_hit_ms
-    if not (memo.aiming or hit) then return "calm" end
+    if not (facts.aiming or hit) then return "calm" end
     if xmonster.get_visibility_state(mob) ~= VIS_FULL then return "hidden" end
     return nil, hit
 end
@@ -922,30 +922,30 @@ end
 -- The bloodsucker cloak: vanish reactively to break a lock or a hit, then re-appear when the window ends.
 -- Forces no_visibility over the engine's natural flicker (the vanilla force_visibility_state); released on its window in the upkeep.
 local function _try_cloak(mob, rec, _move, now)
-    local block, hit = _check_cloak_block(mob, rec, now)
-    if block then return _log_block(rec, "cloak", block) end
-    local memo = rec.memo
-    if not xmonster.force_visibility_state(mob, 0) then return _log_block(rec, "cloak", "refused") end
+    local refusal, hit = _find_cloak_refusal(mob, rec, now)
+    if refusal then return _log_refusal(rec, "cloak", refusal) end
+    local facts = rec.facts
+    if not xmonster.force_visibility_state(mob, 0) then return _log_refusal(rec, "cloak", "refused") end
     rec.cloak_until = now + _tun_num.cloak_window_ms
     _add_fired(rec, "cloak", now)
-    _log_fire(rec, "cloak", memo.dist, hit and " on=hit" or " on=aim")
+    _log_fire(rec, "cloak", facts.dist, hit and " on=hit" or " on=aim")
     return true
 end
 
 -- Backstrike: arm the rear strike for [backstrike] window_ms once the enemy is inside the engine's reach; the engine picks the moment and the side.
 local function _try_backstrike(mob, rec, _move, now)
-    local memo = rec.memo
-    if memo.dist > _tun_num.backstrike_near_m then return _log_block(rec, MOVE_BACKSTRIKE, "far") end
-    if not _check_start(memo.is_actor, now) then return _log_block(rec, MOVE_BACKSTRIKE, "caps") end
+    local facts = rec.facts
+    if facts.dist > _tun_num.backstrike_near_m then return _log_refusal(rec, MOVE_BACKSTRIKE, "far") end
+    if not _check_start(facts.is_actor, now) then return _log_refusal(rec, MOVE_BACKSTRIKE, "caps") end
     local motions = _backstrike_motions[rec.species]
-    if not motions then return _log_block(rec, MOVE_BACKSTRIKE, "no_motions") end
+    if not motions then return _log_refusal(rec, MOVE_BACKSTRIKE, "no_motions") end
     if not xmonster.set_monster_melee_strike(mob, motions[1], motions[2], _tun_num.backstrike_arc) then
-        return _log_block(rec, MOVE_BACKSTRIKE, "unbound")
+        return _log_refusal(rec, MOVE_BACKSTRIKE, "unbound")
     end
     rec.armed_backstrike = true
     rec.backstrike_until = now + _tun_num.backstrike_window_ms
     _add_fired(rec, MOVE_BACKSTRIKE, now)
-    _log_fire(rec, MOVE_BACKSTRIKE, memo.dist, " arm")
+    _log_fire(rec, MOVE_BACKSTRIKE, facts.dist, " arm")
     return true
 end
 
@@ -959,7 +959,7 @@ local TRY = {
 
 -- A move filtered by its cooldown names the blocking key in the trace.
 local function _log_cooldown(rec, move, key)
-    if at_debug.is_on() then at_debug.debug("[MUT] BLOCK id=%d move=%s cause=cooldown key=%s", rec.id, move, key) end
+    if at_debug.is_on() then at_debug.debug("[MUT] REFUSAL id=%d move=%s cause=cooldown key=%s", rec.id, move, key) end
 end
 
 -- The filter before the walk: the species carries the move, its page row is on, its cooldown keys are free, then its held answer drawn last.
@@ -1010,7 +1010,7 @@ local function _reset_fight(mob, rec)
     if rec.gravity_release > 0 then _stop_gravity(mob, rec) end
     if rec.cloak_until > 0 then _stop_cloak(mob, rec) end
     rec.driver = "-"
-    rec.gate = nil
+    rec.influence = nil
     rec.dist = nil
     rec.enemy_px, rec.enemy_pz, rec.sampled_ms, rec.sampled_id = nil, nil, nil, nil
     rec.enemy_vx, rec.enemy_vz = nil, nil
@@ -1020,7 +1020,7 @@ end
 local _gate_probe = {}
 
 -- The one 600ms lane runs upkeep and samples every beat, then (if no committed window holds) checks Intelligence once.
--- A pass admits the offensive moves and builds the memo they read; flee checks its inverse on its own, pass or miss.
+-- A pass admits the offensive moves and builds the facts they read; flee checks its inverse on its own, pass or miss.
 local function _update_mutant(mob, rec, now)
     rec.tick_now = now
     rec.seen_ms = now
@@ -1049,20 +1049,20 @@ local function _update_mutant(mob, rec, now)
     _gate_probe.actor_dist_sqr = mob_pos:distance_to_sqr(ac:position())
     if not at_core.is_in_gate(_gate_probe) then return end
     local is_actor = enemy_id == AC_ID
-    local memo = rec.memo
-    memo.enemy = enemy
-    memo.enemy_pos = enemy_pos
-    memo.mob_pos = mob_pos
-    memo.dist = dist
-    memo.dist_sqr = dist_sqr
-    memo.is_actor = is_actor
+    local facts = rec.facts
+    facts.enemy = enemy
+    facts.enemy_pos = enemy_pos
+    facts.mob_pos = mob_pos
+    facts.dist = dist
+    facts.dist_sqr = dist_sqr
+    facts.is_actor = is_actor
     local count = _filter_moves(rec, now)
     if count == 0 then return end
-    memo.aiming = xcombat.is_enemy_watching(enemy, mob, _tun_num.aim_cone)
-    memo.vulnerable = _check_enemy_vulnerable(mob, enemy, is_actor, now)
+    facts.aiming = xcombat.is_enemy_watching(enemy, mob, _tun_num.aim_cone)
+    facts.vulnerable = _check_enemy_vulnerable(mob, enemy, is_actor, now)
     if rec.leaper then
-        memo.vel_x, memo.vel_z = _get_enemy_velocity(rec, enemy, is_actor)
-        memo.moving = rec.moved
+        facts.vel_x, facts.vel_z = _get_enemy_velocity(rec, enemy, is_actor)
+        facts.moving = rec.moved
     end
     _select_move(mob, rec, now, count)
 end
@@ -1376,7 +1376,7 @@ function get_species_moves(species)
 end
 
 --- The driver label for one adopted mutant ("CLAW"/"PUNISHING LEAP"/"RUN ATTACK"/.../"-"), nil when not adopted.
---- The record's .gate ("int, pers" or "int, pers, wild") names what influenced the fired move; the HUD appends it.
+--- The record's .influence ("int, pers" or "int, pers, wild") names what influenced the fired move; the HUD appends it.
 function get_driver(id)
     local rec = _states[id]
     return rec and rec.driver or nil

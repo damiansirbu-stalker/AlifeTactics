@@ -232,7 +232,7 @@ local function _on_mob_update(obj)
     mob.morale = xmonster.get_monster_morale(obj)
     mob.jumping = xmonster.is_monster_jumping(obj)
     mob.systems = rec and _format_mob_systems(rec, tg, state) or nil
-    mob.gate = rec and rec.gate or nil
+    mob.influence = rec and rec.influence or nil
     mob.enemy = fighting and string_format("%s %dm",
         _format_label(xcreature.get_name(enemy:id()), TARGET_NAME_MAX),
         math_floor(obj:position():distance_to(enemy:position()))) or nil
@@ -242,7 +242,7 @@ local function _build_mob_row(mob)
     return {
         is_mob  = true,
         driver  = mob.systems,
-        gate    = mob.gate,
+        influence = mob.influence,
         stalker = string_format("%s %d%%", _format_label(mob.name, SUBJECT_NAME_MAX),
             math_floor((mob.hp or 0) * 100)),
         target  = mob.enemy or "-",
@@ -307,7 +307,7 @@ local function _build_rows()
     local mob_at, mob_grey = {}, {}
     for i = 1, #mob_list do
         local mob = mob_list[i]
-        if mob.gate then mob_at[#mob_at + 1] = mob else mob_grey[#mob_grey + 1] = mob end
+        if mob.influence then mob_at[#mob_at + 1] = mob else mob_grey[#mob_grey + 1] = mob end
     end
     table_sort(mob_at, is_closer)
     table_sort(mob_grey, is_closer)

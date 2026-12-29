@@ -21,22 +21,22 @@ digraph at_goap_graft {
         fontsize=12
         style=rounded
         color=gray55
-        eva [label="evaluator: reads SPEC.gate\n(state.gate flag, one read per solve)"]
+        eva [label="evaluator: reads SPEC.gate\n(state.is_taken_over flag, one read per solve)"]
         act [label="action: initialize -> SPEC.on_begin\nexecute empty; finalize -> SPEC.on_release"]
         blk [label="block: every blocked planner gains\nprecondition TAKEOVER_ID == false"]
     }
 
-    down  [label="gate down (188347 false), no row picked\nvanilla chain solves; graft dormant"]
-    seize [label="seize (188347 true), _try_seize raises the gate\nblocked actions unselectable;\ngraft action is the only path to the goal\ninitialize starts the maneuver", fillcolor=gray92]
+    down  [label="not taken over (188347 false), no row picked\nvanilla chain solves; graft dormant"]
+    takeover [label="takeover (188347 true), _try_take_over raises the flag\nblocked actions unselectable;\ngraft action is the only path to the goal\ninitialize starts the maneuver", fillcolor=gray92]
     rel   [label="release (188347 false)\nvanilla resumes from where the NPC stands"]
 
     spawn -> eva
     spawn -> act
     spawn -> blk
     eva -> down
-    eva -> seize
-    seize -> rel [xlabel="  check_end / arrival / cap / target_lost  "]
+    eva -> takeover
+    takeover -> rel [xlabel="  check_end / arrival / cap / enemy_lost  "]
     rel -> down  [constraint=false]
-    {rank=same; seize; down}
-    seize -> down [style=invis]
+    {rank=same; takeover; down}
+    takeover -> down [style=invis]
 }

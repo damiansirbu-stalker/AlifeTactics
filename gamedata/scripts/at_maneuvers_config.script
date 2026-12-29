@@ -6,9 +6,9 @@ function get_catalog(fn, read_int, cap_ms)
         {
             name             = "counterflank",
             toggle           = "maneuver_counterflank",
-            vs_actor         = true,
-            holds            = true,
-            need_recheck     = false,
+            is_actor_only         = true,
+            is_stationary            = true,
+            has_trigger_recheck     = false,
             evaluate         = fn.counterflank.evaluate,
             find_destination = fn.counterflank.find_destination,
             execute          = fn.execute_state,
@@ -74,8 +74,8 @@ function get_catalog(fn, read_int, cap_ms)
         {
             name             = "pickoff",
             toggle           = "maneuver_pickoff",
-            holds            = true,
-            need_recheck     = false,
+            is_stationary            = true,
+            has_trigger_recheck     = false,
             evaluate         = fn.pickoff.evaluate,
             find_destination = fn.pickoff.find_destination,
             execute          = fn.execute_state,

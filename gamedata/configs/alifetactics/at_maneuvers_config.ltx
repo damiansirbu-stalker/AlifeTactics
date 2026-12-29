@@ -2,21 +2,21 @@
 ; + at_maneuvers_config.script (the catalog entries). All keys have script-side fallback defaults.
 
 [at_maneuvers]
-; The monitor pass (a vanilla time event, 200ms) - each check self-throttles on its own period.
-begin_period_ms  = 600     ; begin_maneuver check: no maneuver open, look for a fired need and stage a maneuver (every 3rd pass)
-update_period_ms = 200     ; update_maneuver check: re-run the maneuver's execute (fire re-check / holster re-assert)
-end_period_ms    = 200     ; end_maneuver check: watch for arrival / the time cap / a broken premise, hand back
+; The monitor pass (a vanilla time event, 200ms) - each phase self-throttles on its own period.
+select_period_ms  = 600     ; select phase: not taken over, look for a trigger and take him over for a maneuver (every 3rd pass)
+update_period_ms = 200     ; update phase: re-run the maneuver's execute (fire re-check / holster re-assert)
+end_period_ms    = 200     ; end phase: watch for arrival / the time cap / a broken premise, hand back
 hit_fight_ms      = 5000    ; a recent hit counts as "fighting" this long (far-shooter entry, best_enemy still nil)
 
-; Needs (when AT seizes - only where vanilla is weak).
-hurt_frac     = 0.40       ; flee/retreat need below this HP fraction, with a threat whose weapon reach covers the NPC (0.25 fired too late, 2026-07-11 playtest); retreat also needs his spot not concealed from that threat
-stall_ms      = 4000       ; held position with the enemy not closing this long fires the stalled need (measured SINCE the last maneuver)
+; Triggers (when AT takes over - only where vanilla is weak).
+hurt_frac     = 0.40       ; flee/retreat trigger below this HP fraction, with a threat whose weapon reach covers the NPC (0.25 fired too late, 2026-07-11 playtest); retreat also needs his spot not concealed from that threat
+stall_ms      = 4000       ; held position with the enemy not closing this long fires the stalled trigger (measured SINCE the last maneuver)
 stall_move_m  = 2          ; movement under this counts as "held position"
 stall_close_m = 2          ; enemy gaining more than this much ground resets the stall timer
-repeat_limit = 3          ; consecutive same-situation picks with the NPC still within 2m before the takeover stops trying (0 = off)
-window_limit = 6          ; starts of one maneuver per stalker inside window_limit_sec, then it is skipped (0 = off); one number for every maneuver, no per-maneuver override (user 2026-12-25)
-window_limit_sec = 60     ; the sliding window the per-maneuver starts count over
-candidates   = 3          ; the walk checks the conditions (need, then destination) of up to this many shuffled maneuvers per selection; scope, toggle, repertoire and the loop guard filter before the shuffle and never spend a slot (the mutant [select] twin)
+stuck_limit = 3          ; consecutive same-trigger picks with the NPC still within 2m before the takeover stops trying (0 = off)
+rate_limit = 6          ; starts of one maneuver per stalker inside rate_limit_sec, then it is skipped (0 = off); one number for every maneuver, no per-maneuver override (user 2026-12-25)
+rate_limit_sec = 60     ; the sliding window the per-maneuver starts count over
+candidates   = 3          ; the walk checks the trigger, then the destination, of up to this many shuffled maneuvers per selection; scope, toggle, the rate limit and his answer filter before the shuffle and never spend a slot (the mutant [select] twin)
 counterflank_actor_dist_m = 5  ; counterflank fires when an enemy actor is inside this range while the NPC's committed target is farther
 
 ; Scheme fire discipline - uncommenting a queue_w_* key PINS that kind to fixed "size, interval ms" (no roll).

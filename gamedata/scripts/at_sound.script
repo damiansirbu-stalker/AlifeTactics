@@ -277,7 +277,7 @@ local function _find_swing_target(actor_pos)
 end
 
 --- Why the pending swing raises no alert, or nil and the target: a landed hit cleared it, the toggle is off, the target is gone.
-local function _check_swing_block()
+local function _find_swing_refusal()
     if not _swing.id then return "hit" end
     if not _enabled.knife then return "off" end
     if not db.actor then return "no_actor" end
@@ -289,7 +289,7 @@ end
 
 --- The one-shot event of a swing: a miss stamps the target watch, he stands weapon-up facing you, with no throttle since one swing is one stamp.
 local function _try_swing_alert()
-    local block, npc = _check_swing_block()
+    local block, npc = _find_swing_refusal()
     _swing.id = nil
     if block then return true end
     _try_alert(npc, AC_ID, db.actor:position(), "knife", STRENGTH_WATCH, 0)

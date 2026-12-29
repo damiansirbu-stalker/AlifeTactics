@@ -19,6 +19,9 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 
 - GOAP: goal-oriented action planning, the X-Ray stalker brain. A planner picks a chain of actions whose preconditions reach its goal.
 - Premise: a named check of objective state that finds an opening, a `_check_<move>` function for a mutant move, the `evaluate` operation of a maneuver.
+- Trigger: the name a maneuver's premise returns for the opening it found, the `trigger=` field of `[CMB] begin`.
+- Threat: the man a maneuver answers, one of the men who threaten him, set by its premise; at the takeover he becomes the stalker's enemy (`state.enemy_id`).
+- Facts: what one decision reads once and its checks share, `state.facts` for a stalker and `rec.facts` for a mutant, cleared at each decision.
 - Answer: an individual's yes or no for one move, drawn on Intelligence x Personality at the move's first ask and held for its window, `[decision] ttl_ms`: 15 s for a stalker, 10 s for a mutant.
 - Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee). Distinct from Anomaly's danger inertion.
 - Intelligence: `(base + per-rank x rank) / 100`, capped, the first factor of every answer.
@@ -28,10 +31,10 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - Participant: a stalker the systems act on, `at_faction.is_participant`, every community but zombied.
 - Vulnerable: an enemy who cannot answer fire now, `at_core.is_enemy_vulnerable`.
 - Record: the per-individual state, `_npc_states[id]` in `at_core` for a stalker, `rec` in `at_mutants` for a mutant.
-- Takeover: a maneuver's hold on one stalker through the GOAP graft. Seize starts it and release ends it.
-- `state.gate`: the takeover flag, the planner world property 188347, true while seized.
+- Takeover: a maneuver's hold on one stalker through the GOAP graft. `_try_take_over` starts it and release ends it.
+- `state.is_taken_over`: the takeover flag, the planner world property 188347, true while taken over.
 - Gate radius: `gate_radius_m` around the player, read by `at_core.is_in_gate`. Maneuvers, Push, Pull and the mutant beat run inside it.
-- Block check: `_check_<action>_block`, the business gate, nil or a reason. `_can_<action>` is its engine-state part.
+- Refusal: `_find_<action>_refusal`, the business gate, nil or the reason it refuses. `_can_<action>` is its engine-state part.
 - Maneuver filter: the table reads before a maneuver walk, then his answer drawn last, so a maneuver filtered earlier draws nothing.
   The scope drops Counterflank in a fight with the player and every other maneuver past the gate radius.
 - Liquidate: Commitment's deferral, a stalker who keeps firing past the hold cap while his enemy stays vulnerable.
@@ -50,7 +53,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
   the Wild numbers, the individual's body; the healing charge, drawn at spawn and saved so a load does not re-roll it, until its own task moves it to first need.
 
 A decision moment reads his answer, in one of two shapes:
-- A selection filters, shuffles, then checks premises. The filter reads tables first, MCM toggle, cooldown keys, and for stalkers the scope and loop guard, then draws or reads the answer last.
+- A selection filters, shuffles, then checks premises. The filter reads tables first, MCM toggle, cooldown keys, and for stalkers the scope and the rate limit, then draws or reads the answer last.
   The survivors shuffle (`xmath.shuffle_back`, Fisher-Yates), the walk checks the premises of up to `candidates` maneuvers or moves (`[at_maneuvers]`, `[select]`), and the first that fires wins.
   The walks are `at_maneuvers._select_maneuver` and `at_mutants._select_move`.
 - An independent opening reads its answer after its free reads and before its engine checks: Push, Pull, the claw, the Liquidate deferral. A held no costs no engine read.
@@ -172,8 +175,8 @@ reloading, reload_at            at_core (reload edges)    the reload window, fro
 actor_dist_sqr                  the loop                  squared distance to the player
 best_enemy_id, best_enemy_at    the loop                  the engine's selection, refreshed every 600ms
 best_enemy_since                the loop                  when that selection last changed
-gate, maneuver, dest, enemy_id  at_maneuvers              the takeover flag, open maneuver, destination, committed target
-window_starts                   at_maneuvers (start)      per-maneuver starts inside window_limit_sec, an xttltable counter
+is_taken_over, maneuver, dest, enemy_id  at_maneuvers     the takeover flag, open maneuver, destination, committed enemy
+rate_starts                     at_maneuvers (start)      per-maneuver starts inside rate_limit_sec, an xttltable counter
 push_*, pull*                   at_behaviors              the open press and pull windows
 ```
 
@@ -241,7 +244,7 @@ Stops: it is stateless. AT owns when, whom and which maneuver. The primitive sur
 
 ### GOAP graft
 
-Does: gives the takeover a control point in the stalker's GOAP planner. While `state.gate` is up, the planner reaches its goal only through AT's action.
+Does: gives the takeover a control point in the stalker's GOAP planner. While `state.is_taken_over` is up, the planner reaches its goal only through AT's action.
 Changes: an evaluator, an action and a block precondition on the motivation manager, once his logic is ready.
 Stops: a companion is excluded while `combat_ignore_companions` is on.
 
@@ -249,8 +252,8 @@ Stops: a companion is excluded while `combat_ignore_companions` is on.
 
 ```
 npc_on_net_spawn -> at_maneuvers._register_graft -> xgraft.register_takeover(npc, SPEC), deferred until the logic is ready
-  SPEC.gate -> the evaluator reads state.gate; SPEC.on_begin -> _start_maneuver; SPEC.on_release -> _on_release
-seize     188347 true    apply_takeover_block makes the blocked actions unselectable, initialize starts the maneuver
+  SPEC.gate -> the evaluator reads state.is_taken_over; SPEC.on_begin -> _start_maneuver; SPEC.on_release -> _on_release
+take over 188347 true    apply_takeover_block makes the blocked actions unselectable, initialize starts the maneuver
 release   188347 false   vanilla resumes from where the stalker stands
 ```
 
@@ -262,29 +265,29 @@ X-Ray, every 100-250 ms per creature: CGameObject::shedule_Update
        stalker: motivator_binder:update -> the state manager's update, under the takeover only its end action fires -> npc_on_update
        mutant:  generic_object_binder:update -> monster_on_update -> at_mutants: contact lane every update, beat every 600 ms
   -> Think
-       stalker: CPlanner::update -> solve: the last plan's properties re-read, ours (state.gate) among them, and a changed one replans
+       stalker: CPlanner::update -> solve: the last plan's properties re-read, ours (state.is_taken_over) among them, and a changed one replans
                 -> on a new plan head: finalize the old action, initialize the new -> execute the current action, ours empty
                 -> movement update: the destination, pace and stance written to him take effect
        mutant:  memory, squad -> FSM: StateMan->update selects and executes a state
 AlifeTactics, one time event every 200 ms: at_core._run_monitor over every stalker record
-  not seized: every 600 ms a maneuver may be picked -> state.gate up -> his next Think initializes our action -> _start_maneuver
-  seized:     every 200 ms execute re-applies the body, check_end may drop state.gate -> his next Think finalizes it -> _on_release
+  not taken over: every 600 ms a maneuver may be picked -> state.is_taken_over up -> his next Think initializes our action -> _start_maneuver
+  taken over:     every 200 ms execute re-applies the body, check_end may drop state.is_taken_over -> his next Think finalizes it -> _on_release
 ```
 
 - `initialize` clears animations, sets path, direction and danger mental state, registers in combat, then calls `SPEC.on_begin`.
 - `apply_takeover_block` blocks the vanilla combat, danger and cover planners and the monolith, zombied, camper and facer sub-schemes (`xgraft.get_blocked_planners`).
-  It runs on each seize, per NPC, because a world property added twice to one action throws (`condition_state_inline.h`, `CConditionState::add_condition`).
+  It runs on each takeover, per NPC, because a world property added twice to one action throws (`condition_state_inline.h`, `CConditionState::add_condition`).
 - 188347 sits off the vanilla property id range.
 
 ## Rules and invariants
 
 - A maneuver or behavior that neither lengthens his time to live nor shortens his enemy's does not ship.
-- A maneuver clears the need that started it. A need the maneuver cannot clear picks the same maneuver again, and the stalker loops on it. The `need_cleared=` field of the `[CMB] end` trace checks it.
+- A maneuver clears the trigger that started it. A trigger the maneuver cannot clear picks the same maneuver again, and the stalker loops on it. The `trigger_cleared=` field of the `[CMB] end` trace checks it.
   When the need still stands, the line names the threat (`still=`), whether it is the committed enemy (`same=`), and his spot's openness toward the committed enemy (`stand=`, `crouch=`).
-- Gates are named, not inline: `_can_<action>(obj)` for engine state, `_check_<action>_block(...)` for the business gate, `_try_<action>` for one block check then the act.
+- Gates are named, not inline: `_can_<action>(obj)` for engine state, `_find_<action>_refusal(...)` for the business gate, `_try_<action>` for one refusal check then the act.
   An answer is a named read, `at_faction.check_decision` and `_check_decision` in `at_mutants`, drawn after the table filters, so a filtered move draws nothing.
 - Each `_npc_states` field has one writer.
-- A seized stalker proposes no switch, and neither Commitment, Conduct nor Behaviors reaches him. Maneuvers take precedence.
+- A stalker taken over proposes no switch, and neither Commitment, Conduct nor Behaviors reaches him. Maneuvers take precedence.
 - Every hold has its release. A toggle-off releases what its system holds live.
 - Debug is free when off. A trace gates on `at_debug.is_on()`, an integer compare, and the timers are null objects.
 - A vanilla or xray fix appears on three surfaces: the readme under Fixes, the changelog as a Fixed vanilla bug line, the MCM Fixes tab.
@@ -311,22 +314,22 @@ The page also holds Hit reaction hold (`combat_hit_hold`), a fix for every track
 
 ### Maneuvers
 
-Does: seizes one stalker through the GOAP graft for one committed, time-boxed move, then hands him back.
+Does: takes over one stalker through the GOAP graft for one committed, time-boxed move, then hands him back.
 Each maneuver of the catalog is a Strategy: an object in `at_maneuvers_logic.script` with up to four operations, and an entry in `at_maneuvers_config.script` with its state as data.
-`at_maneuvers.script` holds the context and never names a maneuver. The two meet only through the catalog entry and the memo the context hands each operation, and each module resets the memo fields it writes.
+`at_maneuvers.script` holds the context and never names a maneuver. The two meet only through the catalog entry and the facts the context hands each operation, and each module clears the facts fields it writes.
 The takeover machinery is the context. It runs the selected maneuver through these operations and never names one.
 
 ```
 operation          asked                               returns                        whose word
-evaluate           in the selection                    the situation's name, or nil   X-Ray: an evaluator's evaluate
+evaluate           in the selection                    the trigger's name, or nil   X-Ray: an evaluator's evaluate
 find_destination   right after its evaluate held       a level vertex, or nil         ours; X-Ray says dest
-execute            every update check while open       the applied fire and its gate  X-Ray: an action's execute
+execute            every update phase while open       the applied fire and its reason  X-Ray: an action's execute
 check_end          every end check while open          a reason, or nil               ours; X-Ray has no such hook
 ```
 
-- `evaluate` and `find_destination` take `(npc, enemy, state, tg, memo)`, and `execute` and `check_end` take `(npc, enemy, state, tg)`.
-- X-Ray's `evaluate` returns a boolean. Here it returns the situation's name, which the trace and the stuck guard read.
-- `evaluate` reads tables, the memo and cheap engine state, and stages the threat it answers. A search or a ray belongs to `find_destination`, which may claim a cover.
+- `evaluate` and `find_destination` take `(npc, enemy, state, tg, facts)`, and `execute` and `check_end` take `(npc, enemy, state, tg)`.
+- X-Ray's `evaluate` returns a boolean. Here it returns the trigger's name, which the trace and the stuck guard read.
+- `evaluate` reads tables, the facts and cheap engine state, and sets the threat it answers. A search or a ray belongs to `find_destination`, which may claim a cover.
 - The seven maneuvers share one `execute`, `_execute_state`, which applies the entry's fire, posture, movement and facing.
 - An action's `initialize` and `finalize` belong to the graft: the start and the release are the machinery's, the same for every maneuver.
 Changes: destination, fire intent, posture, movement and facing, set once and re-applied on the update check.
@@ -335,13 +338,13 @@ In an emission or a psi storm (`xlevel.is_surge()`) with Emission override on (`
 Maneuvers is the only AT system that writes a destination (`xcombat.set_destination`). The hit hold keeps running, because `_update_hold()` runs before the begin and end checks.
 
 ```
-begin (try_maneuver -> _try_begin_maneuver):
+select (try_maneuver -> _run_selection):
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker
-  _check_seize_block: not a companion, the graft registered, armed, outside smart cover, no playing animation, budget left
-  _select_maneuver -> _filter_maneuvers -> _check_filter_block: scope -> toggle -> loop guard -> his answer -> shuffle -> evaluate -> find_destination
-  _is_repeat_limited -> _try_seize: spend a start, renew an inertia answer, apply_takeover_block, raise the gate, stamp maneuver, destination, committed target
+  _find_takeover_refusal: not a companion, the graft registered, armed, outside smart cover, no playing animation, budget left
+  _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> his answer -> shuffle -> evaluate -> find_destination
+  _is_stuck -> _try_take_over: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
 update (run_maneuver -> _update_maneuver): execute, which re-applies the maneuver's state; skip while reloading or in a hit reaction
-end    (run_maneuver -> _try_end_maneuver): renew an inertia answer, then check_end, arrival or the cap; a lost target ends it
+end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, then check_end, arrival or the cap; a lost enemy ends it
 ```
 
 ```
@@ -374,7 +377,7 @@ The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, 
 Maneuvers are choices: several may answer the same moment, the way a man in a real fight could solve it more than one way, and the shuffle, the roll and his faction's Personality pick (Kite and Full auto, back off or empty the magazine, are one such pair).
 Kite reads only its first test, his own minimum, through `xcombat.get_range_band`.
 - Kite and outrange share `_find_back_lane`. It takes only a lane xlibs can find inside his straight reach, aimed at the goal, then halfway to the line, the goal less `kite_clear_m`.
-  Each refuses a lane end where its own need holds against any threat: kite too close, outrange too close or outranged.
+  Each refuses a lane end where its own trigger holds against any threat: kite too close, outrange too close or outranged.
   The lane comes from `xcombat.find_back_lane`: straight back, then 45 and 90 degrees to each side, each heading at the length that ends at the maneuver's distance,
   and only an end past its line, that distance less `kite_clear_m`, is taken.
 - Outrange goes back past the enemy's effective distance by `kite_clear_m`, where its need ends, and no farther. It is refused while the enemy closes faster than the backward walk, and a missing speed sample passes. It first asks `xcombat.find_good_cover` for concealed cover at least that far
@@ -385,27 +388,27 @@ One maneuver end to end, `reload_cover`:
 
 ```
 xcombat.on_reload_start -> at_core._on_reload_start: state.reloading, state.reload_at
-core loop -> try_maneuver -> _try_begin_maneuver -> _check_seize_block -> _select_maneuver, his reload_cover answer yes
+core loop -> try_maneuver -> _run_selection -> _find_takeover_refusal -> _select_maneuver, his reload_cover answer yes
   _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload
-  reload_cover.find_destination: xcombat.is_reloading -> the closest threat that sees him (xcombat.is_in_sight), staged -> xcombat.find_any_cover away from him
-_try_seize: an impose start -> apply_takeover_block -> state.gate true -> the graft's initialize -> _start_maneuver
+  reload_cover.find_destination: xcombat.is_reloading -> the closest threat that sees him (xcombat.is_in_sight), set as the threat -> xcombat.find_any_cover away from him
+_try_take_over: an impose start -> apply_takeover_block -> state.is_taken_over true -> the graft's initialize -> _start_maneuver
 run_maneuver -> _update_maneuver: execute re-applies READY, STAND, RUN toward the cover
-run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcombat.on_reload_stop clears state.reloading, or the cap
-  -> _on_release -> state.gate false, and vanilla resumes where he stands
+run_maneuver -> _try_stop_maneuver: arrival, or reload_cover.check_end once xcombat.on_reload_stop clears state.reloading, or the cap
+  -> _on_release -> state.is_taken_over false, and vanilla resumes where he stands
 ```
 
 - Counterflank applies to a stalker fighting someone else. Every maneuver applies per faction through his answer.
 - Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading" when the reload ends.
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
-- The committed target is the staged id. Update and end resolve it and do not read best_enemy again.
-  Counterflank's end alone reads the target X-Ray holds now (`_get_xray_target_id`). A dead or despawned target ends the maneuver.
+- The committed enemy is the threat the maneuver set. Update and end resolve it and do not read best_enemy again.
+  Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`). A dead or despawned enemy ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
 - Each catalog entry names its facing, and `_execute_state` passes it to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
   Every other entry faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher.
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
   A stalker outside a maneuver passes through unchanged.
-- The stuck guard (`_is_repeat_limited`) refuses the same situation picked again in place. It skips a maneuver whose entry says `holds` (counterflank, pickoff), since standing in place is what it does. The loop guard (`_is_window_limited`) refuses a maneuver a stalker started too often, wherever he stands.
+- The stuck guard (`_is_stuck`) refuses the same trigger picked again in place. It skips a maneuver whose entry says `is_stationary` (counterflank, pickoff), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
 
 ### Commitment
 
@@ -419,7 +422,7 @@ npc_on_combat_action_switch (xcombat.on_action_switch) -> _on_action_switch: fla
   detour_enemy -> take_cover                                       : held while blind, released on sight
 npc_on_best_cover_repick (xcombat.on_cover_repick) -> _on_cover_repick: denies the swap that clears InCover
 npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_state, the sudden_attack operator only
-  the first ask of a sudden attack -> _check_sudden_attack_block -> late or far -> xcombat.stop_sudden_attack
+  the first ask of a sudden attack -> _find_sudden_attack_refusal -> late or far -> xcombat.stop_sudden_attack
 ```
 
 - `kill_enemy` requires `InCover` (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::add_actions`), and a re-pick clears it before the exit is proposed.
@@ -439,7 +442,7 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 
 Does: cover posture, weapon spacing and the pace to cover on stalkers the engine drives. It is an Observer on two engine asks and one engine event.
 Changes: the body-state answer, the combat-distance band, and the movement type of a crossing to cover.
-Stops: a seized stalker reaches none of the callbacks.
+Stops: a stalker taken over reaches none of the callbacks.
 
 ```
 npc_on_combat_set_body_state -> _on_combat_body_state (at_conduct.script)
@@ -463,7 +466,7 @@ npc_on_take_cover_destination (xcombat.on_take_cover_destination) -> _on_take_co
 
 Does: Push presses a stalker whose target cannot answer. Pull pulls back a stalker in his own weak moment while his target stays strong.
 Changes: Push raises the fire queue and tightens the cover maximum. Pull raises the cover minimum.
-Stops: each write reverts within a pass when its cause clears. A seized stalker does not press or pull.
+Stops: each write reverts within a pass when its cause clears. A stalker taken over does not press or pull.
 
 ```
 at_core loop -> at_behaviors.update_npc per record
@@ -478,7 +481,7 @@ Pull (_try_open_pull, _update_pull_npc): no held no, a human target, his pull an
 ```
 
 - Pull outranks Push. The Conduct handlers apply the pull overlay after the push cap.
-- A write happens on a transition against the per-NPC mirrors, and clears on cause end, toggle-off, seize, a wound, death, despawn and unregister.
+- A write happens on a transition against the per-NPC mirrors, and clears on cause end, toggle-off, takeover, a wound, death, despawn and unregister.
 
 ## Effectiveness
 
@@ -668,7 +671,7 @@ A gift the player hands a companion stays as given (`axr_companions.script`).
 ```
 npc_on_item_take -> an attachment marks the stalker pending (also with the toggle off)
 _run_monitor (3s) -> snapshot the pending set -> xslice, one stalker per frame (at_attachments.script)
-_run_slice_item -> _try_mount: _check_mount_block (toggle, participant, xcreature.is_unscriptable_se, no best enemy, _can_mount)
+_run_slice_item -> _try_mount: _find_mount_refusal (toggle, participant, xcreature.is_unscriptable_se, no best enemy, _can_mount)
   combat, busy, smart cover -> stays pending; other blocks -> dropped
   the first loose attachment_slot_2 or _3 item that fits, pistol first -> xinventory.try_add_attachment; one mount per stalker per pass
 ```

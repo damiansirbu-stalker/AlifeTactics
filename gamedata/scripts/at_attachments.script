@@ -24,7 +24,7 @@ local RETRY_BLOCKS = { [BLOCK_COMBAT] = true, [BLOCK_BUSY] = true, [BLOCK_COVER]
 local _pending = {}
 local _monitor_active = false
 
--- Engine-state gate: the body is free to draw a new gun. xlibs predicates plus the smart-cover read _can_seize uses.
+-- Engine-state gate: the body is free to draw a new gun. xlibs predicates plus the smart-cover read _can_take_over uses.
 local function _can_mount(npc)
     if not npc:alive() then return false, BLOCK_DEAD end
     if xcombat.is_body_busy(npc) then return false, BLOCK_BUSY end
@@ -34,7 +34,7 @@ end
 
 -- Business gate: the feature, the stalker's standing, the fight, then _can_mount; nil or the block reason for the trace.
 -- Companions pass; story, named and story-squad NPCs keep their guns, since a scope swap gives the gun a new id.
-local function _check_mount_block(npc)
+local function _find_mount_refusal(npc)
     if not cfg.attachments_enabled then return BLOCK_DISABLED end
     if not at_faction.is_participant(npc) or xcreature.is_unscriptable_se(xobject.get_se(npc)) then return BLOCK_UNSCRIPTABLE end
     if xcombat.get_best_enemy(npc) then return BLOCK_COMBAT end
@@ -59,7 +59,7 @@ end
 
 -- One block check, then the mount after the walk returns; the gun id that carries it and the item section, or nil and the block reason.
 local function _try_mount(npc)
-    local block = _check_mount_block(npc)
+    local block = _find_mount_refusal(npc)
     if block then return nil, block end
     local opts = xinventory.get_category_opts(npc)
     local item, gun = _find_mount(npc, opts)

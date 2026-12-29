@@ -230,7 +230,7 @@ local function _on_action_changed(npc, prev_op, new_op)
 end
 
 --- The reason this sudden attack is refused, nil for an opening from close by behind the enemy's back: late (the fight with him is on), far, or facing.
-local function _check_sudden_attack_block(npc, record, enemy, tg)
+local function _find_sudden_attack_refusal(npc, record, enemy, tg)
     local since = record.best_enemy_since
     local is_current = record.best_enemy_id == enemy:id() and (tg - (record.best_enemy_at or 0)) <= SUDDEN_ATTACK_OPENING_MS
     if is_current and since and (tg - since) >= SUDDEN_ATTACK_OPENING_MS then return "late" end
@@ -245,7 +245,7 @@ local function _try_sudden_attack(npc, id, tg)
     local record = at_core.get_combat_record(id)
     local enemy = record and xcombat.get_best_enemy(npc)
     if not enemy then return nil end
-    local entry = { since = tg, at = tg, reason = _check_sudden_attack_block(npc, record, enemy, tg) }
+    local entry = { since = tg, at = tg, reason = _find_sudden_attack_refusal(npc, record, enemy, tg) }
     _sudden_attack[id] = entry
     if at_debug.is_on() then
         at_debug.debug("[CMT] sudden_attack id=%d name=%s verdict=%s dist=%.0f enemy=%d", id, npc:name(), entry.reason or "opening",
