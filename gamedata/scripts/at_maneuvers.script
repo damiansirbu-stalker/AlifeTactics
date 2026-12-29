@@ -17,6 +17,7 @@ local STUCK_MOVE_M   = 2
 local STUCK_MOVE_SQR = STUCK_MOVE_M * STUCK_MOVE_M
 local STAGE_PICKED = "picked"
 local MANEUVER_PICKOFF, ENDS_ON_ARRIVAL = "pickoff", "arrival"
+local END_ARRIVED, END_CAP = "arrived", "cap"
 
 local SELECT_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS, MANEUVER_CAP_MS
 local STALL_MS, STALL_MOVE_SQR, STALL_CLOSE_M
@@ -72,7 +73,6 @@ local function _can_maneuver(npc)
 end
 
 local function _can_take_over(npc)
-    if not xcombat.get_weapon_kind(npc) then return false, "no_weapon" end
     if npc:in_smart_cover() then return false, "smart_cover" end
     local busy, why = xcombat.is_body_busy(npc)
     if busy then return false, why end
@@ -126,25 +126,39 @@ local function _read_facts(state, npc, enemy)
     return facts
 end
 
--- The enemy's closing speed in m/s, his step since the last selection along the line from where he stood to me; the one writer of state.prev_enemy_*.
--- Only the selection samples, so a debug end trace never shortens the interval; another enemy or a stale sample gives no speed and waits one check.
-local function _update_closing_speed(state, facts, tg)
+-- A closing speed sample is due once a selection period, which keeps position noise out of an end phase sample and reads no position between samples.
+local function _is_sample_due(state, tg)
+    return state.prev_enemy_at == nil or tg - state.prev_enemy_at >= SELECT_PERIOD_MS
+end
+
+-- The enemy's closing speed in m/s, his step since the last sample along the line to me; the one writer of state.prev_enemy_* and state.closing_mps.
+-- Another enemy or a stale sample gives no speed.
+local function _update_closing_speed(state, npc_pos, enemy_pos, tg)
     local prev = state.prev_enemy_pos
-    local np, ep = facts.npc_pos, facts.enemy_pos
+    state.closing_mps = nil
     if prev and state.prev_enemy_id == state.enemy_id then
         local dt = (tg - state.prev_enemy_at) / 1000
-        local lx, lz = np.x - prev.x, np.z - prev.z
+        local lx, lz = npc_pos.x - prev.x, npc_pos.z - prev.z
         local line = math_sqrt(lx * lx + lz * lz)
-        if dt > 0 and dt * 1000 <= SAMPLE_MAX_AGE_MS and line > 0 then
-            facts.closing_mps = ((ep.x - prev.x) * lx + (ep.z - prev.z) * lz) / line / dt
+        if dt * 1000 <= SAMPLE_MAX_AGE_MS and line > 0 then
+            state.closing_mps = ((enemy_pos.x - prev.x) * lx + (enemy_pos.z - prev.z) * lz) / line / dt
         end
     end
     if not prev then
         prev = vector()
         state.prev_enemy_pos = prev
     end
-    prev:set(ep)
+    prev:set(enemy_pos)
     state.prev_enemy_at, state.prev_enemy_id = tg, state.enemy_id
+end
+
+-- The selection's facts: positions and scope, the closing speed while it is fresh and of the same enemy, and the stall clock.
+local function _read_selection_facts(state, npc, enemy, tg)
+    local facts = _read_facts(state, npc, enemy)
+    if _is_sample_due(state, tg) then _update_closing_speed(state, facts.npc_pos, facts.enemy_pos, tg) end
+    if state.prev_enemy_id == state.enemy_id and tg - state.prev_enemy_at <= SAMPLE_MAX_AGE_MS then facts.closing_mps = state.closing_mps end
+    facts.stalled = _compute_stalled(state, tg, facts.npc_pos, state.dist)
+    return facts
 end
 
 local function _find_trigger(maneuver, npc, enemy, state, tg)
@@ -189,8 +203,9 @@ local function _add_rate_start(state, maneuver)
     state.rate_starts:add(maneuver.name)
 end
 
--- The filter's refusal of one maneuver, the stage that drops it: scope, toggle, rate, then his held answer drawn last, so a filtered maneuver draws nothing.
-local function _find_refusal(maneuver, state, facts, tg)
+-- The filter's refusal of one maneuver, the stage that drops it: scope, toggle, rate, the condition he is unfit in, then his held answer drawn last.
+-- So a maneuver refused earlier draws nothing.
+local function _find_refusal(maneuver, npc, state, facts, tg)
     if maneuver.is_actor_only then
         if facts.actor_fight then return "scope" end
     elseif not facts.in_gate then
@@ -198,17 +213,19 @@ local function _find_refusal(maneuver, state, facts, tg)
     end
     if cfg[maneuver.toggle] == false then return "off" end
     if _is_rate_limited(state, maneuver) then return "rate" end
+    local unfit = at_maneuvers_logic.find_unfit(maneuver, npc, facts)
+    if unfit then return unfit end
     if not at_faction.check_decision(state.id, maneuver.name, tg) then return "no" end
     return nil
 end
 
 -- The filter before the walk, the at_mutants _filter_moves twin: all table or facts reads, so a filtered maneuver spends no candidate slot.
 -- Each filtered maneuver names its stage in the trace.
-local function _filter_maneuvers(state, facts, maneuvers_trace, tg)
+local function _filter_maneuvers(npc, state, facts, maneuvers_trace, tg)
     local wanted = 0
     for i = 1, #CATALOG do
         local maneuver = CATALOG[i]
-        local stage = _find_refusal(maneuver, state, facts, tg)
+        local stage = _find_refusal(maneuver, npc, state, facts, tg)
         if not stage then
             wanted = wanted + 1
             _order[wanted] = i
@@ -231,14 +248,12 @@ end
 local function _select_maneuver(npc, enemy, state, tg)
     if not at_faction.is_participant(npc) then return nil end
     if #CATALOG == 0 then return nil end
-    local facts = _read_facts(state, npc, enemy)
-    _update_closing_speed(state, facts, tg)
-    facts.stalled = _compute_stalled(state, tg, facts.npc_pos, state.dist)
+    local facts = _read_selection_facts(state, npc, enemy, tg)
     local tracing = at_debug.is_on()
     local walk_timer = xprofiler.new_if(tracing)
     walk_timer:start()
     local maneuvers_trace = tracing and {} or nil
-    local wanted = _filter_maneuvers(state, facts, maneuvers_trace, tg)
+    local wanted = _filter_maneuvers(npc, state, facts, maneuvers_trace, tg)
     xmath.shuffle_back(_order, wanted)
     local limit = CANDIDATES
     if limit > wanted then limit = wanted end
@@ -302,9 +317,10 @@ local function _trace_end(state, tg, reason)
     if maneuver and maneuver.has_trigger_recheck ~= false and state.trigger and enemy then
         trigger_cleared = _find_trigger(maneuver, npc, enemy, state, tg) == nil
     end
-    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms trigger_cleared=%s reenters=%d %s %s",
+    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms trigger_cleared=%s reenters=%d steps=%d renew=%s %s %s",
         show(state.id), show(state.name), show(maneuver and maneuver.name), show(reason),
         math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, trigger_cleared), state.reenters or 0,
+        (state.renew_step or 0) + 1, state.renew_refusal or "-",
         _format_exposure(npc, enemy, state, trigger_cleared), npc and at_debug.format_body(npc) or "-")
 end
 
@@ -315,6 +331,7 @@ local function _stop_maneuver(state, tg, reason)
     state.escape_warned, state.turned_at = nil, nil
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
+    state.renew_step, state.renew_refusal = nil, nil
     _clear_takeover(state)
     state.maneuver = nil
     state.dest = nil
@@ -403,20 +420,32 @@ local function _find_takeover_refusal(npc)
     return nil
 end
 
---- Admit the picked maneuver through its budget bucket, make its threat his enemy, and take him over.
-local function _try_take_over(npc, state, maneuver, dest, tg)
+-- The man the picked maneuver answers, who becomes his enemy: the player for a player-only entry, else the threat it set, else his enemy now.
+local function _get_enemy_id(maneuver, state)
     local threat = state.facts and state.facts.threat
-    local enemy_id = (maneuver.is_actor_only and AC_ID) or (threat and threat:id()) or state.enemy_id
+    return (maneuver.is_actor_only and AC_ID) or (threat and threat:id()) or state.enemy_id
+end
+
+-- Spend one start of the budget bucket and of the rate limit, and keep an inertia answer alive; false when the bucket is spent.
+local function _try_add_start(state, maneuver, enemy_id, tg)
     local bucket = at_core.get_bucket("impose", enemy_id == AC_ID)
     if not at_core.check_start(bucket) then
-        _release_cover(state)
-        at_debug.debug("[CMB] limited id=%s maneuver=%s bucket=%s",
-            show(state.id), show(maneuver.name), bucket)
+        at_debug.debug("[CMB] limited id=%s maneuver=%s bucket=%s", show(state.id), show(maneuver.name), bucket)
         return false
     end
     at_core.add_start(bucket)
     _add_rate_start(state, maneuver)
     if maneuver.has_inertia then at_faction.reset_decision_ttl(state.id, maneuver.name, tg) end
+    return true
+end
+
+--- Admit the picked maneuver through its budget bucket, make its threat his enemy, and take him over.
+local function _try_take_over(npc, state, maneuver, dest, tg)
+    local enemy_id = _get_enemy_id(maneuver, state)
+    if not _try_add_start(state, maneuver, enemy_id, tg) then
+        _release_cover(state)
+        return false
+    end
     xgraft.apply_takeover_block(npc)
     state.is_taken_over = true
     state.maneuver = maneuver
@@ -516,25 +545,59 @@ local function _get_end_reason(npc, enemy, state, tg)
     local begun = maneuver ~= nil and state.maneuver_at ~= nil
     local broken = begun and maneuver.check_end and maneuver.check_end(npc, enemy, state, tg)
     if broken then return broken end
-    if begun and maneuver.ends_on == ENDS_ON_ARRIVAL and xcombat.is_arrived(npc) then return "arrived" end
-    if (tg - (state.begin_at or tg)) >= ((maneuver and maneuver.timeout) or MANEUVER_CAP_MS) then return "cap" end
+    if begun and maneuver.ends_on == ENDS_ON_ARRIVAL and xcombat.is_arrived(npc) then return END_ARRIVED end
+    if (tg - (state.begin_at or tg)) >= ((maneuver and maneuver.timeout) or MANEUVER_CAP_MS) then return END_CAP end
     return nil
+end
+
+local function _trace_renew(npc, state, tg, facts)
+    if not at_debug.is_on() then return end
+    local maneuver = state.maneuver
+    at_debug.debug("[CMB] renew id=%s maneuver=%s step=%d trigger=%s dest=%s dist_m=%.1f closing=%s decision_ttl_ms=%d %s",
+        show(state.id), show(maneuver.name), state.renew_step, show(state.trigger), show(state.dest),
+        math_sqrt(xmath.get_flat_dist(facts.npc_pos, level.vertex_position(state.dest))), show(facts.closing_mps),
+        at_faction.get_decision_ttl(state.id, maneuver.name, tg), at_debug.format_body(npc))
+end
+
+-- A chained step renewed in place: the same template for this one maneuver, its new spot at least the stuck guard's distance away, one more start spent.
+-- The takeover stays up, so X-Ray never takes him back between steps. False with the refusing stage on the record for the end line.
+local function _try_renew_maneuver(npc, enemy, state, tg)
+    local maneuver = state.maneuver
+    local facts = _read_selection_facts(state, npc, enemy, tg)
+    _release_cover(state)
+    local refusal = _find_refusal(maneuver, npc, state, facts, tg)
+    if refusal then state.renew_refusal = refusal return false end
+    local dest, trigger, stage = _find_maneuver_destination(maneuver, npc, enemy, state, tg, facts)
+    if not dest then state.renew_refusal = trigger and stage or "cleared" return false end
+    if xmath.get_flat_dist(facts.npc_pos, level.vertex_position(dest)) <= STUCK_MOVE_SQR then state.renew_refusal = "same_spot" return false end
+    local enemy_id = _get_enemy_id(maneuver, state)
+    if not _try_add_start(state, maneuver, enemy_id, tg) then state.renew_refusal = "limited" return false end
+    state.enemy_id, state.dest, state.trigger, state.begin_at = enemy_id, dest, trigger, tg
+    state.sent = xcombat.set_destination(npc, dest)
+    state.renew_step = (state.renew_step or 0) + 1
+    _trace_renew(npc, state, tg, facts)
+    return true
 end
 
 local function _try_stop_maneuver(npc, state, tg)
     if not _can_maneuver(npc) then _stop_maneuver(state, tg, "disabled") return end
     if cfg.combat_emission_override and xlevel.is_surge() then _stop_maneuver(state, tg, "surge") return end
-    if state.maneuver_at and state.maneuver.has_inertia then at_faction.reset_decision_ttl(state.id, state.maneuver.name, tg) end
+    local maneuver = state.maneuver
+    local renewing = state.maneuver_at ~= nil and maneuver.has_inertia
+    if renewing then at_faction.reset_decision_ttl(state.id, maneuver.name, tg) end
     local enemy
-    if state.maneuver and state.maneuver_at then
+    if maneuver and state.maneuver_at then
         enemy = xcombat.resolve_enemy(state.enemy_id)
         if not enemy then
             _stop_maneuver(state, tg, "enemy_lost")
             return
         end
     end
+    if renewing and _is_sample_due(state, tg) then _update_closing_speed(state, npc:position(), enemy:position(), tg) end
     local reason = _get_end_reason(npc, enemy, state, tg)
-    if reason then _stop_maneuver(state, tg, reason) end
+    if not reason then return end
+    if renewing and (reason == END_ARRIVED or reason == END_CAP) and _try_renew_maneuver(npc, enemy, state, tg) then return end
+    _stop_maneuver(state, tg, reason)
 end
 
 local function _check_hold(npc)

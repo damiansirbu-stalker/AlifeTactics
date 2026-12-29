@@ -298,6 +298,17 @@ local function _is_hurt(npc, facts)
     return facts.hurt
 end
 
+-- Whether he has no rifle and no pistol in his slots, read once per selection; a knife alone reads unarmed.
+local function _is_unarmed(npc, facts)
+    if facts.unarmed == nil then
+        facts.unarmed = xinventory.get_equipped_rifle(npc) == nil and xinventory.get_equipped_pistol(npc) == nil
+    end
+    return facts.unarmed
+end
+
+-- The read behind each name a catalog entry may list in unfit.
+local _unfit_reads = { unarmed = _is_unarmed }
+
 -- An unresolved weapon reads as the rifle inside get_range_band, the range table's own fallback.
 local function _is_threat_in_reach(threat, dist)
     return xcombat.get_range_band(dist, xcombat.get_weapon_kind(threat)) ~= "out"
@@ -511,8 +522,19 @@ end
 
 --- Clear the facts fields the maneuvers cache within one selection; the shell resets its own.
 function clear_facts(facts)
-    facts.faction, facts.kind, facts.enemy_kind, facts.hurt = nil, nil, nil, nil
+    facts.faction, facts.kind, facts.enemy_kind, facts.hurt, facts.unarmed = nil, nil, nil, nil, nil
     facts.actor_pos, facts.actor_enemy, facts.threats, facts.destination_lines = nil, nil, nil, nil
+end
+
+--- The first name in the maneuver's unfit list that holds for him, or nil: the self check of the selection, before his answer is drawn.
+function find_unfit(maneuver, npc, facts)
+    local unfit = maneuver.unfit
+    if not unfit then return nil end
+    for i = 1, #unfit do
+        local name = unfit[i]
+        if _unfit_reads[name](npc, facts) then return name end
+    end
+    return nil
 end
 
 --- Write the destination checks' lines the walk kept, after its timer stopped.

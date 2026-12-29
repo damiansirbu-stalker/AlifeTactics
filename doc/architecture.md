@@ -23,7 +23,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - Threat: the man a maneuver answers, one of the men who threaten him, set by its premise; at the takeover he becomes the stalker's enemy (`state.enemy_id`).
 - Facts: what one decision reads once and its checks share, `state.facts` for a stalker and `rec.facts` for a mutant, cleared at each decision.
 - Answer: an individual's yes or no for one move, drawn on Intelligence x Personality at the move's first ask and held for its window, `[decision] ttl_ms`: 15 s for a stalker, 10 s for a mutant.
-- Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee). Distinct from Anomaly's danger inertion.
+- Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee). A step that ends on arrival or the cap with its trigger still holding renews in place, with no hand-back between steps. Distinct from Anomaly's danger inertion.
 - Intelligence: `(base + per-rank x rank) / 100`, capped, the first factor of every answer.
 - Personality: the faction's or species' chance for a move, the second factor.
 - Panic: flee, drawn on 1 - Intelligence. A dull individual flees more.
@@ -35,7 +35,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - `state.is_taken_over`: the takeover flag, the planner world property 188347, true while taken over.
 - Gate radius: `gate_radius_m` around the player, read by `at_core.is_in_gate`. Maneuvers, Push, Pull and the mutant beat run inside it.
 - Refusal: `_find_<action>_refusal`, the business gate, nil or the reason it refuses. `_can_<action>` is its engine-state part.
-- Maneuver filter: the table reads before a maneuver walk, then his answer drawn last, so a maneuver filtered earlier draws nothing.
+- Maneuver filter: the table reads before a maneuver walk, then the self check (`unfit` in the entry: no rifle and no pistol in his slots), then his answer drawn last, so a maneuver filtered earlier draws nothing.
   The scope drops Counterflank in a fight with the player and every other maneuver past the gate radius.
 - Liquidate: Commitment's deferral, a stalker who keeps firing past the hold cap while his enemy stays vulnerable.
 - Start: one begin of an action that spends from the start budget.
@@ -340,11 +340,12 @@ Maneuvers is the only AT system that writes a destination (`xcombat.set_destinat
 ```
 select (try_maneuver -> _run_selection):
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker
-  _find_takeover_refusal: not a companion, the graft registered, armed, outside smart cover, no playing animation, budget left
-  _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> his answer -> shuffle -> evaluate -> find_destination
+  _find_takeover_refusal: not a companion, the graft registered, outside smart cover, no playing animation, budget left
+  _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> unfit -> his answer -> shuffle -> evaluate -> find_destination
   _is_stuck -> _try_take_over: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
 update (run_maneuver -> _update_maneuver): execute, which re-applies the maneuver's state; skip while reloading or in a hit reaction
-end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, then check_end, arrival or the cap; a lost enemy ends it
+end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the closing speed, then check_end, arrival or the cap; a lost enemy ends it
+       an inertia step that ends on arrival or the cap -> _try_renew_maneuver: the filter and the walk for this maneuver, a new spot over 2 m away, one more start; renewed, the takeover stays up
 ```
 
 ```
