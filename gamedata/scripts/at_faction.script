@@ -1,6 +1,6 @@
---- at_faction: the stalker decision gates - the faction maneuver lists and Intelligence (base + rank), from at_faction_config.ltx
+--- at_faction: the stalker decisions - each answer of Intelligence x faction Personality drawn in the fight and held a window, and the rank cache
 
-local math_random, math_min, table_concat = math.random, math.min, table.concat
+local math_min, math_floor, pairs, time_global = math.min, math.floor, pairs, time_global
 local RegisterScriptCallback = RegisterScriptCallback
 
 local LTX_PATH     = "alifetactics\\at_faction_config.ltx"
@@ -14,10 +14,13 @@ local cfg = at_mcm.cfg
 
 local _ini = xltx.resolve_handle(LTX_PATH)
 local _intelligence_cap = xltx.read_num(_ini, "caps", "intelligence") or 0.75
--- The actions a stalker's repertoire covers: every per-opening action with a faction section; conduct stays the lifelong trait at_conduct rolls.
-local ACTIONS = { "counterflank", "reload_cover", "flee", "retreat", "kite", "outrange", "pickoff", "push", "pull", "liquidate" }
+local _decision_ttl_s = (xltx.read_num(_ini, "decision", "ttl_ms") or 15000) / 1000
+-- The panic side: a dull stalker takes these more, so the chance is 1 - Intelligence.
+local PANIC_ACTIONS = { flee = true }
 
 local _chances = {}
+-- One TTL table per action, keyed by stalker id, the answer as value; made on the action's first ask.
+local _decisions = {}
 local _tier_index = nil
 local _rank_cache = xttltable.create_ttl_table({ default_ttl = RANK_TTL_S, cleanup_interval = RANK_SWEEP_S })
 
@@ -37,7 +40,23 @@ local function _compute_intelligence(npc)
 end
 
 local function _on_entity_unregister(se_obj)
-    if se_obj then clear_rank(se_obj.id) end
+    if not se_obj then return end
+    clear_rank(se_obj.id)
+    remove_decisions(se_obj.id)
+end
+
+-- The level clock in seconds, the decision tables' own clock for a sweep with no caller time.
+local function _get_level_sec()
+    return time_global() / 1000
+end
+
+local function _get_decision_table(action)
+    local tbl = _decisions[action]
+    if not tbl then
+        tbl = xttltable.create_ttl_table({ default_ttl = _decision_ttl_s, clock = _get_level_sec })
+        _decisions[action] = tbl
+    end
+    return tbl
 end
 
 -- The per-action Personality chance for a faction, cached; a missing action or faction = 1.0 (universal).
@@ -56,40 +75,43 @@ function is_participant(npc)
     return xcreature.get_community(npc) ~= ZOMBIED
 end
 
---- The Intelligence chance of a stalker, for a caller that checks it and its inverse in the same decision.
-function get_intelligence(npc)
-    return _compute_intelligence(npc)
+--- The live answer of a stalker for an action, or nil when none is held; never draws, pure Lua with the caller's time in ms.
+function get_decision(id, action, now_ms)
+    local tbl = _decisions[action]
+    if not tbl then return nil end
+    if not tbl:get_remaining_ttl(id, now_ms / 1000) then return nil end
+    return tbl:get(id)
 end
 
---- The Intelligence check of a decision - the chance of the good answer at this opening; the caller spends the opening either way.
-function check_intelligence(npc)
-    return math_random() < _compute_intelligence(npc)
+--- The held answer, or a draw of Intelligence x his faction's chance held one window; flee draws on 1 - Intelligence. False with no object, nothing stored.
+function check_decision(id, action, now_ms)
+    local answer = get_decision(id, action, now_ms)
+    if answer ~= nil then return answer end
+    local npc = xobject.get_go(id)
+    if not npc then return false end
+    local intelligence = _compute_intelligence(npc)
+    if PANIC_ACTIONS[action] then intelligence = 1 - intelligence end
+    answer = at_core.check_chance(intelligence * _get_chance(xcreature.get_community(npc) or "default", action))
+    _get_decision_table(action):set(id, answer, nil, now_ms / 1000)
+    return answer
 end
 
---- The repertoire: the faction's Personality rolled ONCE per action when the combat record is created, the actions this stalker carries while online.
---- The community is read once, and the faction comes back with the set for the trace.
-function build_repertoire(npc)
-    local faction = xcreature.get_community(npc) or "default"
-    local repertoire = {}
-    for i = 1, #ACTIONS do
-        local action = ACTIONS[i]
-        if at_core.check_chance(_get_chance(faction, action)) then repertoire[action] = true end
-    end
-    return repertoire, faction
+--- Keep a live answer one window from now, the inertia of a running maneuver; a lapsed answer or a dropped id stays as it is.
+function reset_decision_ttl(id, action, now_ms)
+    local tbl = _decisions[action]
+    return tbl ~= nil and tbl:set_ttl(id, nil, now_ms / 1000)
 end
 
---- A repertoire as one string in ACTIONS order, for the trace.
-function format_repertoire(repertoire)
-    local parts = {}
-    for i = 1, #ACTIONS do
-        if repertoire[ACTIONS[i]] then parts[#parts + 1] = ACTIONS[i] end
-    end
-    return #parts > 0 and table_concat(parts, " ") or "-"
+--- The lifetime left on a live answer in ms, -1 when none is held, for the trace.
+function get_decision_ttl(id, action, now_ms)
+    local tbl = _decisions[action]
+    local left = tbl and tbl:get_remaining_ttl(id, now_ms / 1000)
+    return left and math_floor(left * 1000) or -1
 end
 
---- Roll the action's Personality for this faction per opening; >= 1 always, 0 never, between rolls (the lifelong conduct trait).
-function check_personality(npc, action)
-    return at_core.check_chance(_get_chance(xcreature.get_community(npc) or "default", action))
+--- Drop every answer of one stalker (at_core's teardown, the unregister handler).
+function remove_decisions(id)
+    for _, tbl in pairs(_decisions) do tbl:remove(id) end
 end
 
 --- The rank record of a stalker or monster, { rank, tier, index }, read once and kept 10 real minutes: every AlifeTactics rank read goes through it.

@@ -403,10 +403,10 @@ local function _apply_provoke_hit(mob)
     mob:hit(provoke_hit)
 end
 
--- Drop one flee carrier of the group to MANIFEST_WOUND_HEALTH so the hurt-gated flee can fire; the log says when no mutant rolled flee.
+-- Drop one mutant of a flee species to MANIFEST_WOUND_HEALTH so the hurt-gated flee can fire; the log says when the species carries no flee.
 local function _apply_flee_wound()
     for id, rec in pairs(_manifest.records) do
-        local mob = rec.repertoire and rec.repertoire.flee and level.object_by_id(id)
+        local mob = rec.moves and rec.moves.flee and level.object_by_id(id)
         if mob and mob:alive() then
             mob:set_health_ex(MANIFEST_WOUND_HEALTH)
             _manifest_log.info("[wound] %s id=%d health=%.2f", _manifest.species, id, MANIFEST_WOUND_HEALTH)
@@ -437,14 +437,14 @@ local function _on_manifest_mob_update(mob)
 end
 
 --- Write the species coverage line: which of the decided moves the spawned pair carried fired, which did not.
---- Expected is the union of the pair's repertoires, since a move outside every repertoire can never fire.
+--- Expected is the union of the moves the pair's species carry, since a move outside them can never fire.
 local function _log_manifest_coverage()
     local expected = at_mutants.get_species_moves(_manifest.species)
     local fired, missed, absent = {}, {}, {}
     for move in pairs(expected) do
         local carried = false
         for _, rec in pairs(_manifest.records) do
-            if rec.repertoire and rec.repertoire[move] then carried = true break end
+            if rec.moves and rec.moves[move] then carried = true break end
         end
         if not carried then absent[#absent + 1] = move
         elseif _manifest.fired[move] then fired[#fired + 1] = move

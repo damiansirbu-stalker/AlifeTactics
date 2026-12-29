@@ -31,7 +31,7 @@ function get_catalog(fn, read_int, cap_ms)
         {
             name             = "flee",
             toggle           = "maneuver_flee",
-            panic            = true,
+            has_inertia      = true,
             evaluate         = fn.flee.evaluate,
             find_destination = fn.flee.find_destination,
             execute          = fn.execute_state,
@@ -52,6 +52,7 @@ function get_catalog(fn, read_int, cap_ms)
         {
             name             = "kite",
             toggle           = "maneuver_kite",
+            has_inertia      = true,
             evaluate         = fn.kite.evaluate,
             find_destination = fn.kite.find_destination,
             execute          = fn.execute_state,
@@ -62,6 +63,7 @@ function get_catalog(fn, read_int, cap_ms)
         {
             name             = "outrange",
             toggle           = "maneuver_outrange",
+            has_inertia      = true,
             evaluate         = fn.outrange.evaluate,
             find_destination = fn.outrange.find_destination,
             execute          = fn.execute_state,

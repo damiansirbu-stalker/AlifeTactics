@@ -144,11 +144,7 @@ local function _on_net_spawn(npc)
     if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return end
     local id = npc:id()
     if _npc_states[id] then return end
-    local repertoire, faction = at_faction.build_repertoire(npc)
-    _npc_states[id] = { id = id, ran_at = {}, repertoire = repertoire }
-    if at_debug.is_on() then
-        at_debug.debug("[CMB] repertoire id=%d faction=%s actions=%s", id, faction, at_faction.format_repertoire(repertoire))
-    end
+    _npc_states[id] = { id = id, ran_at = {} }
 end
 
 local function _on_hit(npc, amount, _local_direction, who, bone_index)
@@ -184,11 +180,12 @@ local function _on_reload_stop(npc)
     state.reloading = nil
 end
 
--- Teardown: one owner, fixed sequence - maneuvers, behaviors, the index, the record. npc is nil for an offline unregister.
+-- Teardown: one owner, fixed sequence - maneuvers, behaviors, the decisions, the index, the record. npc is nil for an offline unregister.
 local function _remove_record(npc, state, why)
     local id, now = state.id, time_global()
     at_maneuvers.clear_npc(npc, state, why, now)
     at_behaviors.clear_npc(npc, state, why, now)
+    at_faction.remove_decisions(id)
     _remove_edge(state)
     _best_enemy_of[id] = nil
     _npc_states[id] = nil

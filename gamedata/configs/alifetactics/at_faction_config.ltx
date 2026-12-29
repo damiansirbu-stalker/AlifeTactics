@@ -1,12 +1,15 @@
-; AlifeTactics faction Personality - the per-action chance a faction takes an action (0..1), rolled AFTER the Intelligence
-; gate passes. Paired with gamedata/scripts/at_faction.script (check_personality). Section = action, key = faction, value =
-; the chance; a default key covers factions the section does not list, and an action with no section here is universal (1.0).
-; Final rate = Intelligence (0.40-0.70 by rank) x Personality, so a 1.0 action fires on 40-70% of its openings, a 0.15 on 6-10%, a 0 never.
+; AlifeTactics faction Personality - the per-action chance a faction takes an action (0..1). Paired with gamedata/scripts/at_faction.script
+; (check_decision). Section = action, key = faction, value = the chance; a default key covers factions the section does not list, and an
+; action with no section here is universal (1.0). A stalker's answer is Intelligence (0.40-0.75 by rank) x Personality, drawn in the fight
+; and held [decision] ttl_ms, so a 1.0 action is taken in 40-75% of its windows, a 0.15 in 6-11%, a 0 never. Flee draws on 1 - Intelligence.
 ; The values ARE each faction's combat doctrine - who routs, who holds, who presses, who finishes a downed enemy - grounded in
 ; GSC's character-type (характер) and creature rating design [8]. Zombied never participate, a universal rule in at_faction.script.
 
 [caps] ; nothing is ever certain: Intelligence caps here
 intelligence = 0.75
+
+[decision] ; how long a stalker keeps an answer before he draws again; a maneuver with inertia keeps its yes while it runs
+ttl_ms = 15000
 
 [counterflank] ; turn onto a player who reached contact range while the NPC fought someone far off - awareness and holding ground
 default  = 0.5

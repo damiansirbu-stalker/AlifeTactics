@@ -9,7 +9,7 @@ It acts on X-Ray in three ways:
 - Value write: the rank curves, Gear and the mutant parameters write per-NPC numbers the engine reads.
 
 Two drivers run it: `at_core._run_monitor` every 200ms for stalkers near the player, and the mutant beat every 600ms inside `monster_on_update`. Every other system runs on an engine event.
-Every action follows one decision model: a premise finds an opening, Personality says whether the individual carries the move, and one Intelligence roll says whether he takes it now.
+Every action follows one decision model: a premise finds an opening, and his answer for that move, Intelligence x Personality drawn in the fight and held a window, says whether he takes it.
 A takeover imposes and every other stalker write composes. A shared start budget bounds the stalker starts, and mutants pace by cooldowns and the after-hit hold.
 It builds on xlibs, which owns every engine call that needs a guard, and on engine hooks merged into the demonized build.
 
@@ -19,9 +19,11 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 
 - GOAP: goal-oriented action planning, the X-Ray stalker brain. A planner picks a chain of actions whose preconditions reach its goal.
 - Premise: a named check of objective state that finds an opening, a `_check_<move>` function for a mutant move, the `evaluate` operation of a maneuver.
-- Repertoire: the set of moves an individual carries, rolled once per record. It is Personality.
-- Intelligence: one roll at the moment of decision, `(base + per-rank x rank) / 100`, capped.
-- Panic: flee, with a separate check against 1 - Intelligence. A dull individual flees more. Its gate token is `inv_int`.
+- Answer: an individual's yes or no for one move, drawn on Intelligence x Personality at the move's first ask and held for its window, `[decision] ttl_ms`: 15 s for a stalker, 10 s for a mutant.
+- Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee). Distinct from Anomaly's danger inertion.
+- Intelligence: `(base + per-rank x rank) / 100`, capped, the first factor of every answer.
+- Personality: the faction's or species' chance for a move, the second factor.
+- Panic: flee, drawn on 1 - Intelligence. A dull individual flees more.
 - Wild: a bounded spread of a mutant's numbers, with no roll.
 - Participant: a stalker the systems act on, `at_faction.is_participant`, every community but zombied.
 - Vulnerable: an enemy who cannot answer fire now, `at_core.is_enemy_vulnerable`.
@@ -30,7 +32,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - `state.gate`: the takeover flag, the planner world property 188347, true while seized.
 - Gate radius: `gate_radius_m` around the player, read by `at_core.is_in_gate`. Maneuvers, Push, Pull and the mutant beat run inside it.
 - Block check: `_check_<action>_block`, the business gate, nil or a reason. `_can_<action>` is its engine-state part.
-- Maneuver filter: the table reads before a maneuver walk, then the Intelligence side. A fighting maneuver needs the Intelligence check passed, and a panic maneuver draws its inverse check last.
+- Maneuver filter: the table reads before a maneuver walk, then his answer drawn last, so a maneuver filtered earlier draws nothing.
   The scope drops Counterflank in a fight with the player and every other maneuver past the gate radius.
 - Liquidate: Commitment's deferral, a stalker who keeps firing past the hold cap while his enemy stays vulnerable.
 - Start: one begin of an action that spends from the start budget.
@@ -40,25 +42,25 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 
 ## Decision model
 
-- Personality: the repertoire, rolled once per record over the moves its kind can make.
-  The chances come from `[<action>]` in `at_faction_config.ltx` for stalkers and `[personality_<move>]` in `at_mutants_config.ltx` for mutants.
+- Personality: the chances come from `[<action>]` in `at_faction_config.ltx` for stalkers and `[personality_<move>]` in `at_mutants_config.ltx` for mutants.
 - Intelligence: the stalker pair keys to his rank (Combat General), the mutant pair to the map's danger tier (Mutants General, `xlevel.get_danger_tier`).
-- A stalker record is born at `npc_on_net_spawn` (`at_core._on_net_spawn` calls `at_faction.build_repertoire`), a mutant record at adoption (`at_mutants._build_repertoire`).
-  A later encounter rolls again.
+- The answers live in one xttltable per move, keyed by id, owned by `at_faction` for stalkers (`check_decision`, `get_decision`) and `at_mutants` for mutants (`_check_decision`).
+  A held answer is read with the caller's time and crosses no bridge. The record teardown drops a stalker's answers, the record drop a mutant's, and a stalker back online draws again.
+- A value is chosen in the fight. Keeping one from spawn or for life is not good practice and is done only where nothing else can work, and each value kept names its reason here:
+  the Wild numbers, the individual's body; the healing charge, drawn at spawn and saved so a load does not re-roll it, until its own task moves it to first need.
 
-A decision moment takes one Intelligence roll, in one of two shapes:
-- A selection filters, shuffles, then checks premises. The filter reads tables only: repertoire, MCM toggle, cooldown keys, and for stalkers the scope and loop guard.
+A decision moment reads his answer, in one of two shapes:
+- A selection filters, shuffles, then checks premises. The filter reads tables first, MCM toggle, cooldown keys, and for stalkers the scope and loop guard, then draws or reads the answer last.
   The survivors shuffle (`xmath.shuffle_back`, Fisher-Yates), the walk checks the premises of up to `candidates` maneuvers or moves (`[at_maneuvers]`, `[select]`), and the first that fires wins.
   The walks are `at_maneuvers._select_maneuver` and `at_mutants._select_move`.
-- An independent opening checks the repertoire, then its premise, then rolls Intelligence: Push, Pull, the claw, the Liquidate deferral. A missed roll stamps the move's cooldown.
+- An independent opening reads its answer after its free reads and before its engine checks: Push, Pull, the claw, the Liquidate deferral. A held no costs no engine read.
 
 Lever shapes, by who owns the trigger:
 
 ```
 shape              roll                                 members
-per-opening        repertoire, then Intelligence        the maneuvers, Push, Pull, Liquidate, the mutant leaps, claw, backstrike, gravity throw, cloak
-panic              repertoire, then 1 - Intelligence    flee, for stalkers and mutants
-persistent trait   Intelligence then the faction [conduct] chance, cached  Conduct discipline, for the NPC's life, because the engine fires the behavior itself
+per-opening        Intelligence x Personality, held     the maneuvers, Push, Pull, Liquidate, Conduct discipline, the mutant leaps, claw, backstrike, gravity throw, cloak
+panic              (1 - Intelligence) x Personality     flee, for stalkers and mutants
 wild               none, a bounded spread               the mutant ability numbers, the leap force, the steering gain
 correctness        none                                 Commitment's switch denial, the danger scheme repairs, the targeting fixes
 skill scaling      none, gated by is_participant        the accuracy, aim, vision and discipline curves
@@ -148,7 +150,7 @@ at_world_trace (with at_world_trace_mutants), at_hud: registered only while thei
 - `monster_on_update` is a scheduler-cadence callback, not a render frame. A cadence gate inside it is a legitimate carrier.
 
 Lifecycle of a stalker record:
-- Born at `npc_on_net_spawn` with its repertoire. The spawn binds of Reaction, Vision, Discipline and Gear apply at the same moment.
+- Born at `npc_on_net_spawn`. The spawn binds of Reaction, Vision, Discipline and Gear apply at the same moment.
 - Death or a wound clears the maneuver, the Push and Pull windows and the hit hold in the next pass.
 - Deleted in one teardown on `npc_on_net_destroy` and `server_entity_on_unregister`.
 
@@ -164,7 +166,7 @@ Stops: the record dies in the teardown above.
 
 ```
 _npc_states[id] field           writer                    meaning
-id, ran_at{}, repertoire        at_core (spawn)           identity, the per-check clocks, the Personality set
+id, ran_at{}                    at_core (spawn)           identity, the per-check clocks
 hit_at, hit_by                  at_core (hit)             the last landed hit: time and shooter id
 reloading, reload_at            at_core (reload edges)    the reload window, from the engine reload events
 actor_dist_sqr                  the loop                  squared distance to the player
@@ -190,16 +192,18 @@ push_*, pull*                   at_behaviors              the open press and pul
 
 ### Faction gates
 
-Does: rolls a stalker's repertoire from his faction's chances, owns the stalker Intelligence roll, and owns the rank cache every AlifeTactics rank read goes through (`at_faction.script`).
+Does: holds every stalker answer, Intelligence x his faction's chance drawn in the fight and held `[decision] ttl_ms`, and owns the rank cache every AlifeTactics rank read goes through (`at_faction.script`).
 Changes: nothing in the world.
 Stops: a zombied stalker takes part in nothing. `is_participant` is the universal filter.
 
 ```
-is_participant(npc)              community ~= zombied
-build_repertoire(npc)            one roll per action (counterflank, reload_cover, flee, retreat, kite, outrange, pickoff, push, pull, liquidate)
-                                 against [<action>] for his faction, else default, else 1.0
-check_personality(npc, action)   the per-call roll, for the Conduct trait only
-check_intelligence(npc)          one roll against min((int_base + int_rank_pct * rank index) / 100, [caps] intelligence)
+is_participant(npc)                    community ~= zombied
+check_decision(id, action, now_ms)     the held answer, else a draw of min((int_base + int_rank_pct * rank index) / 100, [caps] intelligence)
+                                       x [<action>] for his faction, else default, else 1.0; flee on 1 - Intelligence; held one window
+get_decision(id, action, now_ms)       the live answer or nil, never draws, for an early exit before engine reads
+reset_decision_ttl(id, action, now_ms) a live answer kept one window from now, the inertia of a running maneuver
+get_decision_ttl(id, action, now_ms)   the ms left, -1 when none, the decision_ttl_ms trace field
+remove_decisions(id)                   drops one stalker's answers, from at_core's teardown and the unregister handler
 get_rank(npc)                    { rank, tier, index } from the loaded rank table, index the tier's 0-based place in xcreature.RANK_TIERS
 clear_rank(id)                   drops one record
 build_rank_curve(tbl, base, pct) the one projection of a rank curve pair onto the 8 tiers, for Accuracy, Reaction, Vision and Discipline
@@ -278,7 +282,7 @@ AlifeTactics, one time event every 200 ms: at_core._run_monitor over every stalk
 - A maneuver clears the need that started it. A need the maneuver cannot clear picks the same maneuver again, and the stalker loops on it. The `need_cleared=` field of the `[CMB] end` trace checks it.
   When the need still stands, the line names the threat (`still=`), whether it is the committed enemy (`same=`), and his spot's openness toward the committed enemy (`stand=`, `crouch=`).
 - Gates are named, not inline: `_can_<action>(obj)` for engine state, `_check_<action>_block(...)` for the business gate, `_try_<action>` for one block check then the act.
-  Intelligence is a named roll, `at_faction.check_intelligence` and `_check_intelligence` in `at_mutants`. Repertoire and cooldowns are filtered before a `_try_` runs.
+  An answer is a named read, `at_faction.check_decision` and `_check_decision` in `at_mutants`, drawn after the table filters, so a filtered move draws nothing.
 - Each `_npc_states` field has one writer.
 - A seized stalker proposes no switch, and neither Commitment, Conduct nor Behaviors reaches him. Maneuvers take precedence.
 - Every hold has its release. A toggle-off releases what its system holds live.
@@ -298,7 +302,7 @@ The scope of Maneuvers, Push and Pull:
 ### General
 
 Does: holds the stalker Intelligence pair, `int_base` and `int_rank_pct`, capped at `[caps] intelligence` in `at_faction_config.ltx`.
-Changes: the chance `at_faction.check_intelligence` rolls against.
+Changes: the first factor of every answer `at_faction.check_decision` draws.
 Stops: nothing else reads the pair.
 
 The page also holds Hit reaction hold (`combat_hit_hold`), a fix for every tracked stalker, maneuvering or not. Its code sits in `at_maneuvers.script` on the core loop.
@@ -308,7 +312,8 @@ The page also holds Hit reaction hold (`combat_hit_hold`), a fix for every track
 ### Maneuvers
 
 Does: seizes one stalker through the GOAP graft for one committed, time-boxed move, then hands him back.
-Each maneuver of the catalog is a Strategy: an object in `at_maneuvers.script` with up to four operations, and an entry in `at_maneuvers_config.script` with its state as data.
+Each maneuver of the catalog is a Strategy: an object in `at_maneuvers_logic.script` with up to four operations, and an entry in `at_maneuvers_config.script` with its state as data.
+`at_maneuvers.script` holds the context and never names a maneuver. The two meet only through the catalog entry and the memo the context hands each operation, and each module resets the memo fields it writes.
 The takeover machinery is the context. It runs the selected maneuver through these operations and never names one.
 
 ```
@@ -333,11 +338,10 @@ Maneuvers is the only AT system that writes a destination (`xcombat.set_destinat
 begin (try_maneuver -> _try_begin_maneuver):
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker
   _check_seize_block: not a companion, the graft registered, armed, outside smart cover, no playing animation, budget left
-  _select_maneuver: the Intelligence chance once; the fighting maneuvers need its check passed, flee draws 1 - Intelligence
-    _filter_maneuvers -> _check_filter_block: scope -> toggle -> repertoire -> loop guard -> Intelligence side -> shuffle -> evaluate -> find_destination
-  _is_repeat_limited -> _try_seize: spend a start, apply_takeover_block, raise the gate, stamp maneuver, destination, committed target
+  _select_maneuver -> _filter_maneuvers -> _check_filter_block: scope -> toggle -> loop guard -> his answer -> shuffle -> evaluate -> find_destination
+  _is_repeat_limited -> _try_seize: spend a start, renew an inertia answer, apply_takeover_block, raise the gate, stamp maneuver, destination, committed target
 update (run_maneuver -> _update_maneuver): execute, which re-applies the maneuver's state; skip while reloading or in a hit reaction
-end    (run_maneuver -> _try_end_maneuver): check_end, arrival or the cap; a lost target ends it
+end    (run_maneuver -> _try_end_maneuver): renew an inertia answer, then check_end, arrival or the cap; a lost target ends it
 ```
 
 ```
@@ -381,7 +385,7 @@ One maneuver end to end, `reload_cover`:
 
 ```
 xcombat.on_reload_start -> at_core._on_reload_start: state.reloading, state.reload_at
-core loop -> try_maneuver -> _try_begin_maneuver -> _check_seize_block -> _select_maneuver, an Intelligence pass
+core loop -> try_maneuver -> _try_begin_maneuver -> _check_seize_block -> _select_maneuver, his reload_cover answer yes
   _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload
   reload_cover.find_destination: xcombat.is_reloading -> the closest threat that sees him (xcombat.is_in_sight), staged -> xcombat.find_any_cover away from him
 _try_seize: an impose start -> apply_takeover_block -> state.gate true -> the graft's initialize -> _start_maneuver
@@ -390,7 +394,7 @@ run_maneuver -> _try_end_maneuver: arrival, or reload_cover.check_end once xcomb
   -> _on_release -> state.gate false, and vanilla resumes where he stands
 ```
 
-- Counterflank applies to a stalker fighting someone else. The other maneuvers apply per faction through the repertoire.
+- Counterflank applies to a stalker fighting someone else. Every maneuver applies per faction through his answer.
 - Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading" when the reload ends.
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
 - The committed target is the staged id. Update and end resolve it and do not read best_enemy again.
@@ -421,8 +425,8 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 - `kill_enemy` requires `InCover` (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::add_actions`), and a re-pick clears it before the exit is proposed.
   Holding the cover keeps the exit unselectable.
 - `commitment_hold_s` caps one continuous refusal. An allowed switch resets it.
-- At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`). It needs liquidate in the repertoire.
-  The first deferral rolls Intelligence and spends a compose start. A failed roll or a dry bucket ends the hold.
+- At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`). It needs an at_core record, so a companion never liquidates.
+  The first deferral reads his liquidate answer before the vulnerability read and spends a compose start. A no or a dry bucket ends the hold.
 - xray sets `UseSuddenness` at every start of the combat planner, a maneuver's hand-back included, keeps it while the enemy does not see him and no group member is in combat,
   and with it on `sudden_attack` is the only open action: a straight walk or run to the enemy's remembered position (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::initialize`).
   xray asks nobody before it, so the body-state ask every tick of that action makes is the event, and the write is the refusal.
@@ -463,13 +467,13 @@ Stops: each write reverts within a pass when its cause clears. A seized stalker 
 
 ```
 at_core loop -> at_behaviors.update_npc per record
-Push (_update_push_npc): in the gate radius, a human target, push in the repertoire, the press cooldown spent, a participant
+Push (_update_push_npc): a best enemy, in the gate radius, the press cooldown spent, no held no, a participant, a human target, his push answer
   cause: is_enemy_vulnerable (push_reload) or the target weak with hysteresis (push_finisher)
-  check the compose bucket -> Intelligence (a miss stamps the press cooldown) -> writes -> the first write spends the start
+  check the compose bucket -> writes -> the first write spends the start
   FIRE: the queue raised inside his weapon's optimal, the cadence inside its effective; BAND: a closer cover maximum, never under his weapon minimum or X-Ray's 3 m cover floor,
   on an advantage (bleeding, back turned, himself healthy); capped at push_window_max_ms
-Pull (_try_open_pull, _update_pull_npc): pull in the repertoire, reloading or hurt after a recent hit, the target strong
-  check the compose bucket -> Intelligence (a miss stamps the pull cooldown) -> spend the start -> at_conduct.set_pull_band, held a minimum window
+Pull (_try_open_pull, _update_pull_npc): no held no, a human target, his pull answer, the target strong, reloading or hurt after a recent hit
+  check the compose bucket -> spend the start -> at_conduct.set_pull_band, held a minimum window
   the raised minimum is the distance x pull_band_k between his weapon's optimal and effective, the maximum open to the effective
 ```
 
@@ -702,7 +706,7 @@ The mutant module runs the decision model without a takeover. The engine FSM sta
 
 ### General
 
-Does: adopts each online mutant, rolls its repertoire and leap numbers, and runs the decision model once per 600ms beat.
+Does: adopts each online mutant, sets its leap numbers, and runs the decision model once per 600ms beat.
 Changes: per-object ability parameters at adoption, as multipliers over the install's LTX values. In a fight, single invokes and proposal windows.
 Stops: a move fires only inside its species envelope (`[moves]`). A companion mutant is left alone while `combat_ignore_companions` is on.
 On toggle-off it releases what it owns live: a gravi force, a cloak, a steering gain, an armed backstrike.
@@ -710,9 +714,9 @@ On toggle-off it releases what it owns live: a gravi force, a cloak, a steering 
 ```
 monster_on_update -> at_mutants._on_mob_update
   each update -> contact lane: leap outcome, steering restore, claw
-  adopt: species, map tier, [moves], repertoire, leap force, lead gain, Closing reach, jump auto-aim basis, gravi band, jump_delay, Wild offsets
-  beat (600ms, _update_mutant): upkeep -> distance and motion sample -> held window (flee, gravity) skips -> is_in_gate -> Intelligence
-    _filter_moves (repertoire, toggle, cooldowns, then a pass for the offensive moves and 1 - Intelligence for flee)
+  adopt: species, map tier, [moves], leap force, lead gain, Closing reach, jump auto-aim basis, gravi band, jump_delay, Wild offsets
+  beat (600ms, _update_mutant): upkeep -> distance and motion sample -> held window (flee, gravity) skips -> is_in_gate
+    _filter_moves (the species envelope, toggle, cooldowns, then the held answer per move, flee on 1 - Intelligence)
       -> shuffle -> up to candidates: leaps / gravity / cloak / backstrike / flee, the first fire wins
 monster_on_combat_action -> proposes the run-away substate while a flee window holds
 before-hit callbacks: damage dealt (shit.draftsman) and taken (monster_on_before_hit); a 1.0 track skips the write
@@ -720,7 +724,7 @@ before-hit callbacks: damage dealt (shit.draftsman) and taken (monster_on_before
 
 The General page holds `mut_int_base`, `mut_int_rank_pct` and `mut_wild`.
 - Intelligence: (base + per-rank x map tier) / 100, capped at `[intelligence] cap`.
-- Personality: `[personality_<move>]` per species, rolled into the repertoire at adoption. A species favours one or two leaps and dislikes others, and every row is above 0.
+- Personality: `[personality_<move>]` per species, the second factor of each answer, held `[decision] ttl_ms` (10 s, the `any_move` cooldown, so each attack takes a fresh draw). A species favours one or two leaps and dislikes others, and every row is above 0.
   The tables follow the lethality ladder in the Personality header of `at_mutants_config.ltx`. Burer, controller, bloodsucker and poltergeist sit off the ladder.
 - Wild: 0 identical, 100 the widest spread. It varies a standalone ability number by up to `[wild] ability_pct`, the jump force `CControlJump` fits its glide to, and the live steering gain.
   It leaves alone the values a capture-start gate, a path builder or a prepare trace reads: the jump distances, `jump_build_line_distance`, `Run_Attack_Dist`.
@@ -769,8 +773,8 @@ The moves:
     The engine's jump check reads the instant see bit (`CControlManagerCustom::check_attack_jump`).
   - Feasibility: `xmonster.try_monster_jump` mirrors `can_jump`, which `script_try_jump` bypasses: restrictor, distance band where `jump_max_distance` exists, angle, height, force above 0, the rest.
   - A leap refuses while a jump holds the body.
-- Claw, chimera and lurker: the species jump at point blank without a crouch, within `[claw]` range and cone, on the contact lane, one Intelligence roll per contact.
-  The engine keeps a script jump flag for the monster's life, so `_set_jump_flags` carries `ground_skip` on each write for a claw species.
+- Claw, chimera and lurker: the species jump at point blank without a crouch, within `[claw]` range and cone, on the contact lane, on its held claw answer behind the 10 s contact stamp.
+  The engine keeps a script jump flag for the monster's life, so `_set_jump_flags` carries `ground_skip` on each write for every claw species: the species carries the landing, the claw is decided in the fight.
 - Backstrike, chimera, lurker, burer, controller: the engine's melee jump, armed for `[backstrike] window_ms` once the enemy is close.
   Armed, the engine strikes on its own cadence while the enemy is off its front (`control_melee_jump.cpp`, `CControlMeleeJump`).
   Each armed motion has an `attack_params` row: the chimera-class DLTX rows, the burer's `stand_attack_0`, the controller's `stand_attack_0` and `stand_attack_1`.
@@ -778,7 +782,7 @@ The moves:
   The forced flag bypasses the engine gate (`burer_state_attack_gravi_inline.h`). The flag clears after `release_ms`.
   The handler checks the range band (`Gravi_MinDist`, `Gravi_MaxDist`), line of sight and facing.
 - Cloak, bloodsucker: aimed at or hit recently, outside point blank and visible, it forces `no_visibility` for a short window.
-- Flee, on a separate 1 - Intelligence check: low health, the player far enough away, and the mutant not facing its enemy. The proposal subscriber proposes `eStateAttack_RunAway` for the window.
+- Flee, on its held answer drawn on 1 - Intelligence: low health, the player far enough away, and the mutant not facing its enemy. The proposal subscriber proposes `eStateAttack_RunAway` for the window.
   The bloodsucker and psysucker carry no flee, because their state manager applies a proposal above the attack substates (`bloodsucker_state_manager.cpp`).
 - The charge, the engine run-attack, stays the engine's. The completion relay traces it.
 
@@ -848,8 +852,8 @@ the monster hook set (xmonster)            Mutants                        probed
 
 ## Extension points
 
-- A maneuver: an object in `at_maneuvers.script` with `evaluate`, `find_destination` and, when it needs them, `execute` and `check_end`, an entry in `at_maneuvers_config.script`,
-  an action in `at_faction.build_repertoire` with an `[<action>]` row, and an MCM toggle. It must clear the need that started it, keep one writer per record field, and spend an impose start.
+- A maneuver: an object in `at_maneuvers_logic.script` with `evaluate`, `find_destination` and, when it needs them, `execute` and `check_end`, an entry in `at_maneuvers_config.script`,
+  an `[<action>]` row in `at_faction_config.ltx` keyed by its name, and an MCM toggle. It must clear the need that started it, keep one writer per record field, and spend an impose start.
 - A mutant move: a handler in `at_mutants.script` behind `_filter_moves`, a `[personality_<move>]` row, a `[cooldown]` row and a species envelope in `[moves]`.
   It fires through `xmonster`, stamps its own key and `any_move`, and counts as offensive for the after-hit hold when it attacks the player.
 - An effect provider: `at_effects_resolver.register(effect, fn)` on an existing channel. It walks the NPC once and caches, and stays out of the hit and shot callbacks.
@@ -876,6 +880,7 @@ AlifeTactics/gamedata/
     _at_manifest.script          identity (name, version, xlibs)
     _at_init.script              the dependency gate and the compatibility floor
     at_maneuvers_config.script   the catalog
+    at_maneuvers_logic.script    the maneuver objects the catalog lists
     zzz_at_healing_patch.script  the on_register re-roll suppressor
     at_compat.script             the grok_bo wrapper
   configs/
@@ -890,14 +895,14 @@ AlifeTactics/gamedata/
 Each config file and its sections, under `configs/alifetactics/`:
 
 ```
-at_faction_config.ltx       [caps] the Intelligence cap
+at_faction_config.ltx       [caps] the Intelligence cap; [decision] how long a stalker keeps an answer
                             [counterflank] [reload_cover] [flee] [retreat] [kite] [outrange] [pickoff] [push] [pull] [liquidate]: one chance per faction for each action
                             [conduct] the Conduct discipline chance per faction
 at_maneuvers_config.ltx     [at_maneuvers] the maneuver timers, guards and catalog values
                             [at_core] the start budget
 at_mutants_config.ltx       [pages] [moves] the species pages and the move envelope per species
                             [select] [cooldown] [caps] the candidate walk, the cooldowns and the after-hit hold
-                            [intelligence] the mutant Intelligence cap
+                            [intelligence] [decision] the mutant Intelligence cap and how long a mutant keeps an answer
                             [premises] [threat] [motion] [survival] the reads the move premises share
                             [leap] [lead] [adapt] [closing_leap] [claw] [cloak] [backstrike] [gravity_attack] the per-move values
                             [jump_delay] the jump rest written at adoption

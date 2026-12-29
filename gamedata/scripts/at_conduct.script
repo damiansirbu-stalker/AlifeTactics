@@ -21,7 +21,6 @@ local CRPOP_WINDOW_MS = 60000
 local CRPOP_GATES = { "asked", "op", "kind", "tier", "int", "enemy", "calm", "floor", "ray", "crouch" }
 
 local _decision = {}
-local _disciplined = {}
 local _spacing = {}
 local _push_max = {}
 local _pull = {}
@@ -109,15 +108,9 @@ local function _add_crpop_elig(npc, npc_id, elig)
     if POSTURE_TIERS[at_faction.get_rank(npc).tier or ""] == true then _add_crpop("tier", npc_id) end
 end
 
---- The conduct discipline roll, Intelligence then Personality, cached once per NPC life.
---- Shared by cover posture and weapon spacing so a disciplined fighter holds both; militarized factions carry it.
-local function _is_disciplined(npc, id)
-    local ok = _disciplined[id]
-    if ok == nil then
-        ok = at_faction.check_intelligence(npc) and at_faction.check_personality(npc, "conduct")
-        _disciplined[id] = ok
-    end
-    return ok
+--- The conduct discipline, his held answer drawn in the fight, shared by cover posture, weapon spacing and the cover run; militarized factions carry it.
+local function _is_disciplined(id, now)
+    return at_faction.check_decision(id, "conduct", now)
 end
 
 local function _log_busy(id, busy_why, held)
@@ -125,12 +118,12 @@ local function _log_busy(id, busy_why, held)
         held and (held.want == move.crouch and "crouch" or "stand") or "none")
 end
 
---- The non-zombied admission gates (weapon kind, tier, Intelligence), with their [CRPOP] marks.
-local function _check_admission(npc, id, crpop_id)
+--- The non-zombied admission gates (weapon kind, tier, the discipline answer), with their [CRPOP] marks.
+local function _check_admission(npc, id, crpop_id, now)
     local kind = xcombat.get_weapon_kind(npc)
     if not (kind and LONG_KINDS[kind]) then return false end
     if crpop_id then _add_crpop("kind", crpop_id) end
-    local elig = POSTURE_TIERS[at_faction.get_rank(npc).tier or ""] == true and _is_disciplined(npc, id)
+    local elig = POSTURE_TIERS[at_faction.get_rank(npc).tier or ""] == true and _is_disciplined(id, now)
     if crpop_id then _add_crpop_elig(npc, crpop_id, elig) end
     return elig
 end
@@ -163,11 +156,14 @@ local function _on_combat_body_state(npc, world_operator, _body_state, flags)
     if not _get_stationary_ops()[world_operator] then return end
     local id = npc:id()
     local zombied = xcreature.is_zombied(npc)
-    if not zombied and not _check_admission(npc, id, crpop_id) then return end
+    local tg = time_global()
+    if not zombied and not _check_admission(npc, id, crpop_id, tg) then
+        _decision[id] = nil
+        return
+    end
     local enemy = xcombat.get_best_enemy(npc)
     if not (enemy and enemy:alive()) then return end
     if crpop_id then _add_crpop("enemy", crpop_id) end
-    local tg = time_global()
     local held = _decision[id]
     local busy, busy_why = xcombat.is_body_busy(npc)
     if busy then
@@ -220,7 +216,7 @@ local function _on_min_dist(npc, base, flags)
     local id = npc:id()
     local row = cfg.conduct_spacing and _get_spacing_row(npc, id, tg) or nil
     local raised = base
-    if row and row.optimal and row.optimal > base and not _push_max[id] and _is_disciplined(npc, id) then raised = row.optimal end
+    if row and row.optimal and row.optimal > base and not _push_max[id] and _is_disciplined(id, tg) then raised = row.optimal end
     local pull = _pull[id]
     if pull and pull.min > raised then raised = pull.min end
     if raised ~= base then
@@ -271,7 +267,7 @@ local function _on_take_cover_destination(npc, cover_pos, enemy)
     if not cfg.conduct_cover_run then return end
     if not (npc and cover_pos and enemy) then return end
     local id = npc:id()
-    if not _is_disciplined(npc, id) or not at_faction.is_participant(npc) then return end
+    if not at_faction.is_participant(npc) or not _is_disciplined(id, time_global()) then return end
     local timer = xprofiler.new_if(at_debug.is_on()):start()
     local np, ep = npc:position(), enemy:position()
     local dist_sqr = np:distance_to_sqr(cover_pos)
@@ -287,7 +283,6 @@ end
 local function _on_entity_unregister(se_obj)
     if se_obj then
         _decision[se_obj.id] = nil
-        _disciplined[se_obj.id] = nil
         _spacing[se_obj.id] = nil
         _push_max[se_obj.id] = nil
         _pull[se_obj.id] = nil

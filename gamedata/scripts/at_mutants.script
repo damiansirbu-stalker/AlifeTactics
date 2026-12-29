@@ -86,6 +86,8 @@ local _tun = nil
 local _tun_num = nil
 local _move_species = {}
 local _personality_cache = {}
+-- One TTL table per decision move, keyed by mutant id, the held answer as value; made on the move's first ask.
+local _decisions = {}
 local _pages = {}
 local _move_cfg = {}
 local _all_toggle_keys = {}
@@ -144,10 +146,6 @@ local function _compute_intelligence(rec)
     return math_min((cfg.mut_int_base + cfg.mut_int_rank_pct * rec.tier) / 100, _tun_num.int_cap)
 end
 
--- The one Intelligence roll of a decision; the 6s clock stamps either way (the caller stamps it).
-local function _check_intelligence(rec)
-    return math_random() < _compute_intelligence(rec)
-end
 
 -- The species' MCM toggle for a move (page-keyed); false for a species carrying no page row.
 local function _check_toggle(rec, move)
@@ -162,7 +160,7 @@ local function _check_vary(rec, family)
     return page ~= nil and cfg["mut_" .. page .. "_" .. family] == true
 end
 
--- A move set in MOVE_KEYS order, for the adopt and repertoire trace lines.
+-- A move set in MOVE_KEYS order, for the adopt trace line.
 local function _format_moves(set)
     local parts = {}
     for i = 1, #MOVE_KEYS do
@@ -245,21 +243,30 @@ local function _get_personality(species, move)
     return chance
 end
 
--- The repertoire: Personality rolled ONCE per record over every move the species carries, so this individual either has a move or never tries it.
--- The record is the life of the roll: a mutant adopted again after its record dropped rolls a new one (the backstrike precedent).
-local function _build_repertoire(rec)
-    local repertoire = {}
-    local species = rec.species
-    if species then
-        for i = 1, #MOVE_KEYS do
-            local move = MOVE_KEYS[i]
-            if rec.moves[move] and at_core.check_chance(_get_personality(species, move)) then repertoire[move] = true end
-        end
+-- The level clock in seconds, the decision tables' own clock for a sweep with no caller time.
+local function _get_level_sec()
+    return time_global() / 1000
+end
+
+-- The mutant's held answer for a move, or a draw of Intelligence x species Personality held one window; flee draws on 1 - Intelligence (the at_faction twin).
+local function _check_decision(rec, move, now)
+    local tbl = _decisions[move]
+    if not tbl then
+        tbl = xttltable.create_ttl_table({ default_ttl = _tun_num.decision_ttl_s, clock = _get_level_sec })
+        _decisions[move] = tbl
     end
-    rec.repertoire = repertoire
-    if at_debug.is_on() then
-        at_debug.debug("[MUT] repertoire id=%d species=%s moves=%s", rec.id, tostring(species), _format_moves(repertoire))
-    end
+    local now_s = now / 1000
+    if tbl:get_remaining_ttl(rec.id, now_s) then return tbl:get(rec.id) end
+    local intelligence = _compute_intelligence(rec)
+    if PANIC_MOVES[move] then intelligence = 1 - intelligence end
+    local answer = at_core.check_chance(intelligence * _get_personality(rec.species, move))
+    tbl:set(rec.id, answer, nil, now_s)
+    return answer
+end
+
+-- Drop every answer of one mutant.
+local function _remove_decisions(id)
+    for _, tbl in pairs(_decisions) do tbl:remove(id) end
 end
 
 -- The leap numbers, rolled once at adoption: the force, the steering restore point, the Intelligence lead gain, the Closing leap reach and the jump rest.
@@ -408,9 +415,9 @@ local function _is_leaper(moves)
 end
 
 -- A claw species lands where it strikes: the engine keeps a script jump flag for the monster's life (control_jump.cpp:73-79, a respawn clears it).
--- So ground_skip rides on every flag write of a claw species, never on a per-claw set and clear.
+-- So ground_skip rides on every flag write of a claw species, never on a per-claw set and clear; the species carries it, the claw is decided in the fight.
 local function _set_jump_flags(mob, rec, opts)
-    opts.ground_skip = rec.claw
+    opts.ground_skip = rec.moves.claw
     return xmonster.set_monster_jump_flags(mob, opts)
 end
 
@@ -445,9 +452,7 @@ local function _add_mutant(mob, id, now)
         backstrike_until = 0,
     }
     _states[id] = rec
-    _build_repertoire(rec)
-    rec.claw = rec.repertoire.claw == true
-    if rec.claw then _set_jump_flags(mob, rec, {}) end
+    if moves.claw then _set_jump_flags(mob, rec, {}) end
     if _backstrike_motions[species] then xmonster.set_monster_melee_strike(mob, "", "", _tun_num.backstrike_arc) end
     local section = mob:section()
     _apply_leap(mob, rec, section)
@@ -468,6 +473,7 @@ end
 local function _remove_record(id)
     _states[id] = nil
     _flee_recs[id] = nil
+    _remove_decisions(id)
 end
 
 local function _remove_stale(now)
@@ -862,15 +868,12 @@ local function _check_claw_block(mob, rec, now)
 end
 
 -- Claw: the chimera-class point-blank pounce with no wind-up, its damage the jump's own hit (control_jump.cpp:523-570), checked on every monster update.
--- The page toggle, then the opening, then one Intelligence roll per contact; any roll stamps the gap (the repertoire set rec.claw at adoption).
+-- The page toggle, then the opening, then the held claw answer; any contact stamps the gap, so a contact inside it never reads the answer.
 local function _try_claw(mob, rec, now)
     if not _check_toggle(rec, MOVE_CLAW) then return end
     if _check_claw_block(mob, rec, now) then return end
     _add_cooldown(rec, MOVE_CLAW, now)
-    if not _check_intelligence(rec) then
-        if at_debug.is_on() then at_debug.debug("[MUT] CLAW id=%d miss cause=int", rec.id) end
-        return
-    end
+    if not _check_decision(rec, MOVE_CLAW, now) then return end
     local fired = xmonster.try_monster_jump(mob, rec.contact_pos, rec.leap_basis, _build_launch(rec, LAUNCH_INSTANT))
     if not fired then return end
     _add_cooldown(rec, COOLDOWN_ANY, now)
@@ -959,18 +962,18 @@ local function _log_cooldown(rec, move, key)
     if at_debug.is_on() then at_debug.debug("[MUT] BLOCK id=%d move=%s cause=cooldown key=%s", rec.id, move, key) end
 end
 
--- The filter before the walk: the move is in this mutant's repertoire, its page row is on, its cooldown keys are free, then the Intelligence side.
--- A panic move draws its inverse check last, so a filtered move draws nothing; a filtered move spends no candidate slot.
-local function _filter_moves(rec, now, int_chance, int_pass)
+-- The filter before the walk: the species carries the move, its page row is on, its cooldown keys are free, then its held answer drawn last.
+-- So a filtered move draws nothing and spends no candidate slot.
+local function _filter_moves(rec, now)
     local buf = rec.move_buf
     local count = 0
     for i = 1, #DECISION_MOVES do
         local move = DECISION_MOVES[i]
-        local wanted = rec.repertoire[move] and _check_toggle(rec, move)
+        local wanted = rec.moves[move] and _check_toggle(rec, move)
         local key = wanted and _check_ready(rec, move, now)
         if key then
             _log_cooldown(rec, move, key)
-        elseif wanted and (PANIC_MOVES[move] and math_random() >= int_chance or not PANIC_MOVES[move] and int_pass) then
+        elseif wanted and _check_decision(rec, move, now) then
             count = count + 1
             buf[count] = move
         end
@@ -1053,18 +1056,13 @@ local function _update_mutant(mob, rec, now)
     memo.dist = dist
     memo.dist_sqr = dist_sqr
     memo.is_actor = is_actor
-    local int_chance = _compute_intelligence(rec)
-    local int_pass = math_random() < int_chance
-    if not int_pass and at_debug.is_on() then at_debug.debug("[MUT] PASS id=%d int", rec.id) end
-    local count = _filter_moves(rec, now, int_chance, int_pass)
+    local count = _filter_moves(rec, now)
     if count == 0 then return end
-    if int_pass then
-        memo.aiming = xcombat.is_enemy_watching(enemy, mob, _tun_num.aim_cone)
-        memo.vulnerable = _check_enemy_vulnerable(mob, enemy, is_actor, now)
-        if rec.leaper then
-            memo.vel_x, memo.vel_z = _get_enemy_velocity(rec, enemy, is_actor)
-            memo.moving = rec.moved
-        end
+    memo.aiming = xcombat.is_enemy_watching(enemy, mob, _tun_num.aim_cone)
+    memo.vulnerable = _check_enemy_vulnerable(mob, enemy, is_actor, now)
+    if rec.leaper then
+        memo.vel_x, memo.vel_z = _get_enemy_velocity(rec, enemy, is_actor)
+        memo.moving = rec.moved
     end
     _select_move(mob, rec, now, count)
 end
@@ -1082,7 +1080,7 @@ local function _update_contact(mob, rec, now)
             rec.aim_restore = nil
         end
     end
-    if rec.claw then _try_claw(mob, rec, now) end
+    if rec.moves.claw then _try_claw(mob, rec, now) end
 end
 
 -- A record idle past STALE_MS outlived an offline trip (the sweep runs only inside a beat), so it drops here and the mutant is adopted afresh.
@@ -1245,7 +1243,7 @@ _apply_enabled = function()
             _combat_action_bound = false
         end
         for _, rec in pairs(_states) do _release_mutant(rec) end
-        _states, _flee_recs, _skip_until = {}, {}, {}
+        _states, _flee_recs, _skip_until, _decisions = {}, {}, {}, {}
     end
 end
 
@@ -1278,6 +1276,7 @@ local function _load_tunables()
     _tun_num = {
         candidates = _read_num("select", "candidates") or 3,
         int_cap = _read_num("intelligence", "cap"),
+        decision_ttl_s = (_read_num("decision", "ttl_ms") or 10000) / 1000,
         above_m = _read_num("premises", "above_m"),
         perch_gap_sqr = (_read_num("premises", "perch_gap_m") or 1.0) ^ 2,
         leap_basis = _read_num("leap", "basis"),
