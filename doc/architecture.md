@@ -363,7 +363,7 @@ reload_cover  a fresh reload, or 7 rounds or fewer in a        good cover in rea
               magazine of 20 or more; a man aiming at him     never nearer the watcher than his                   magazine, or the cap
               or watching him                                 distance or the watcher's optimal
 flee          hurt or unarmed, a threat in reach, the last    a smart 150 m or more away with no   STOW; RUN      arrival or the cap; a step
-              man, not under fire; on its 1 - Intelligence    enemy squad, within 45 degrees of                   that ends with the start still
+              man; on its 1 - Intelligence                    enemy squad, within 45 degrees of                   that ends with the start still
               check                                           away from every threat in reach,                    holding renews toward the
                                                               else 90; later steps keep it                        same smart
 retreat       hurt or unarmed, his spot exposed to a threat   the best cover behind him, else a    body rule;     arrival or the cap

@@ -218,9 +218,8 @@ local function _trace_retreat(state, facts, path, vid, ep)
         facts.body and facts.body.name or "-", facts.hit_ms and show(facts.threat and facts.threat:id()) or "-", show(facts.hit_ms))
 end
 
-local function _find_flee_refusal(npc, enemy, state, tg)
+local function _find_flee_refusal(npc)
     if not xsquad.is_last_man(npc:id()) then return "squad_stands" end
-    if _is_under_fire(npc, enemy, state, tg) then return "under_fire" end
     return nil
 end
 
@@ -446,9 +445,8 @@ flee = {
         return hurt and TRIGGER_HURT or TRIGGER_UNARMED
     end,
 
-    find_destination = function(npc, enemy, state, tg, facts)
-        local threat = facts.threat or enemy
-        local blocked = _find_flee_refusal(npc, threat, state, tg)
+    find_destination = function(npc, _enemy, state, _tg, facts)
+        local blocked = _find_flee_refusal(npc)
         if blocked then
             _trace_flee(state, facts, blocked, nil)
             return nil
