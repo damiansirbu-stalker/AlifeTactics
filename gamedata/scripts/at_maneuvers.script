@@ -167,13 +167,26 @@ local function _format_maneuver_trace(maneuver, trigger, stage)
     return maneuver.name .. ":" .. (trigger and (trigger .. "/" .. stage) or stage)
 end
 
--- Stuck guard: the same trigger picked stuck_limit times within 2 m means the last maneuver changed nothing; vanilla keeps him until the world changes.
+-- A start that repeats the last one in place: the same trigger, he still within 2 m of where that start began.
+local function _is_repeat_start(state, trigger, npc_pos)
+    return state.stuck_trigger == trigger and state.stuck_pos ~= nil
+        and xmath.get_flat_dist(npc_pos, state.stuck_pos) <= STUCK_MOVE_SQR
+end
+
+-- Stuck guard: stuck_limit starts on the same trigger within 2 m mean the maneuver changed nothing; vanilla keeps him until the world changes.
 -- A maneuver that holds in place (is_stationary in its entry) never moves him by design, so the guard does not count it; the rate limit still bounds it.
 local function _is_stuck(state, maneuver, trigger, npc_pos)
     if STUCK_LIMIT <= 0 or maneuver.is_stationary then return false end
-    local stuck = state.stuck_trigger == trigger and state.stuck_pos ~= nil
-        and xmath.get_flat_dist(npc_pos, state.stuck_pos) <= STUCK_MOVE_SQR
-    if stuck then
+    if not (_is_repeat_start(state, trigger, npc_pos) and state.stuck_count >= STUCK_LIMIT) then return false end
+    at_debug.debug("[CMB] stuck id=%s name=%s trigger=%s starts=%d - takeover suspended until the world changes",
+        show(state.id), show(state.name), show(trigger), state.stuck_count)
+    return true
+end
+
+-- Count a start for the stuck guard, the twin of _add_rate_start; a new trigger or a move past 2 m starts the count over.
+local function _add_stuck_start(state, maneuver, trigger, npc_pos)
+    if STUCK_LIMIT <= 0 or maneuver.is_stationary then return end
+    if _is_repeat_start(state, trigger, npc_pos) then
         state.stuck_count = state.stuck_count + 1
     else
         state.stuck_trigger = trigger
@@ -181,10 +194,6 @@ local function _is_stuck(state, maneuver, trigger, npc_pos)
         state.stuck_pos = state.stuck_pos or vector()
     end
     state.stuck_pos:set(npc_pos)
-    if state.stuck_count <= STUCK_LIMIT then return false end
-    at_debug.debug("[CMB] stuck id=%s name=%s trigger=%s picks=%d - takeover suspended until the world changes",
-        show(state.id), show(state.name), show(trigger), state.stuck_count or -1)
-    return true
 end
 
 -- Rate limit: at most rate_limit starts of one maneuver per stalker in rate_limit_sec; one who moves but never clears the trigger cannot loop it.
@@ -274,8 +283,7 @@ local function _select_maneuver(npc, enemy, state, tg)
         _release_cover(state)
         return nil
     end
-    state.trigger = picked_trigger
-    return picked_maneuver, picked_vid
+    return picked_maneuver, picked_vid, picked_trigger
 end
 
 local function _clear_takeover(state)
@@ -486,8 +494,13 @@ local function _run_selection(npc, state, tg)
     if not at_core.is_in_gate(state) then return end
     if _find_takeover_refusal(npc) then return end
 
-    local maneuver, dest = _select_maneuver(npc, enemy, state, tg)
-    if maneuver and not _try_take_over(npc, state, maneuver, dest, tg) then maneuver = nil end
+    local maneuver, dest, trigger = _select_maneuver(npc, enemy, state, tg)
+    if maneuver and _try_take_over(npc, state, maneuver, dest, tg) then
+        state.trigger = trigger
+        _add_stuck_start(state, maneuver, trigger, state.facts.npc_pos)
+    else
+        maneuver = nil
+    end
     _trace_decision(state, enemy, maneuver and maneuver.name)
 end
 

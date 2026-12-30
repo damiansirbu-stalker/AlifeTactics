@@ -13,7 +13,7 @@ hurt_frac     = 0.40       ; flee/retreat trigger below this HP fraction, with a
 stall_ms      = 4000       ; held position with the enemy not closing this long fires the stalled trigger (measured SINCE the last maneuver)
 stall_move_m  = 2          ; movement under this counts as "held position"
 stall_close_m = 2          ; enemy gaining more than this much ground resets the stall timer
-stuck_limit = 3          ; consecutive same-trigger picks with the NPC still within 2m before the takeover stops trying (0 = off)
+stuck_limit = 3          ; consecutive starts on the same trigger with the NPC still within 2m before the takeover stops trying (0 = off)
 rate_limit = 6          ; starts of one maneuver per stalker inside rate_limit_sec, then it is skipped (0 = off); one number for every maneuver, no per-maneuver override
 rate_limit_sec = 60     ; the sliding window the per-maneuver starts count over
 candidates   = 3          ; the walk checks the trigger, then the destination, of up to this many shuffled maneuvers per selection; scope, toggle, the rate limit and his answer filter before the shuffle and never spend a slot (the mutant [select] twin)

@@ -348,7 +348,7 @@ select (try_maneuver -> _run_selection):
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker; inside the gate radius
   _find_takeover_refusal: the graft registered, outside smart cover, no playing animation, budget left
   _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> unfit -> his answer -> shuffle -> evaluate -> find_destination
-  _is_stuck -> _try_take_over: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
+  _is_stuck -> _try_take_over -> _add_stuck_start: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
 update (run_maneuver -> _update_maneuver): skip while reloading or in a hit reaction; try_tactical_reload, then execute, which re-applies the maneuver's state
        tactical reload: while he does not see his enemy, the reload order at X-Ray's line (`xcombat.get_reload_threshold` x his magazine), skipped by a stationary or STOW entry
 end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the closing speed, then check_end, arrival or the cap; a lost enemy ends it
@@ -431,7 +431,7 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors, except Pickoff's fixed band of single shots 1.5 to 2 s apart.
   A stalker outside a maneuver passes through unchanged.
-- The stuck guard (`_is_stuck`) refuses the same trigger picked again in place. It skips a maneuver whose entry says `is_stationary` (counterflank, pickoff), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
+- The stuck guard (`_is_stuck`) refuses a start that repeats the last one in place: the same trigger, within 2 m, `stuck_limit` times. Only a start counts (`_add_stuck_start`), so a maneuver the budget refuses counts nothing. It skips a maneuver whose entry says `is_stationary` (counterflank, pickoff), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
 
 ### Commitment
 
