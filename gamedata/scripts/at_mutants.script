@@ -1216,6 +1216,15 @@ local function _release_mutant(rec)
     _clear_backstrike(mob, rec)
 end
 
+-- A death releases what the record holds and drops it, or a bloodsucker killed under its forced cloak stays an invisible corpse.
+local function _on_mutant_death(mob, _who)
+    if next(_states) == nil or not mob then return end
+    local rec = _states[mob:id()]
+    if not rec then return end
+    _release_mutant(rec)
+    _remove_record(rec.id)
+end
+
 -- Any species move toggle keeps the module live.
 local function _check_wanted()
     if _seams == false then return false end
@@ -1234,12 +1243,14 @@ _apply_enabled = function()
         RegisterScriptCallback("actor_on_before_hit", _on_actor_before_hit)
         RegisterScriptCallback("npc_on_before_hit", _on_npc_before_hit)
         RegisterScriptCallback("monster_on_before_hit", _on_monster_before_hit)
+        RegisterScriptCallback("monster_on_death_callback", _on_mutant_death)
         _combat_action_bound = xmonster.on_monster_combat_action(_on_combat_action)
     else
         UnregisterScriptCallback("monster_on_update", _on_mob_update)
         UnregisterScriptCallback("actor_on_before_hit", _on_actor_before_hit)
         UnregisterScriptCallback("npc_on_before_hit", _on_npc_before_hit)
         UnregisterScriptCallback("monster_on_before_hit", _on_monster_before_hit)
+        UnregisterScriptCallback("monster_on_death_callback", _on_mutant_death)
         if _combat_action_bound then
             UnregisterScriptCallback("monster_on_combat_action", _on_combat_action)
             _combat_action_bound = false

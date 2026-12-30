@@ -735,7 +735,7 @@ The mutant module runs the decision model without a takeover. The engine FSM sta
 Does: adopts each online mutant, sets its leap numbers, and runs the decision model once per 600ms beat.
 Changes: per-object ability parameters at adoption, as multipliers over the install's LTX values. In a fight, single invokes and proposal windows.
 Stops: a move fires only inside its species envelope (`[moves]`). A companion mutant is left alone while `combat_ignore_companions` is on.
-On toggle-off it releases what it owns live: a gravi force, a cloak, a steering gain, an armed backstrike.
+On toggle-off and on the mutant's death it releases what it owns live: a gravi force, a cloak, a steering gain, an armed backstrike.
 
 ```
 monster_on_update -> at_mutants._on_mob_update
