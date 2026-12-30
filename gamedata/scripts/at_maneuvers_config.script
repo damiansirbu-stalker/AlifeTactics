@@ -41,7 +41,7 @@ function get_catalog(fn, read_int, cap_ms)
             execute             = fn.execute_state,
             fire                = xcombat.STOW, posture = xcombat.STAND, movement = xcombat.RUN, facing = xcombat.FACE_PATH,
             ends_on             = "arrival",
-            timeout             = read_int("flee_max_ms", 20000),
+            timeout             = cap_ms,
         },
         {
             name                = "retreat",
@@ -85,7 +85,7 @@ function get_catalog(fn, read_int, cap_ms)
             unfit               = ARMED,
             evaluate            = fn.pickoff.evaluate,
             find_destination    = fn.pickoff.find_destination,
-            execute             = fn.execute_state,
+            execute             = fn.pickoff.execute,
             check_end           = fn.pickoff.check_end,
             fire                = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL, facing = xcombat.FACE_ENEMY,
             timeout             = cap_ms,

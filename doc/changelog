@@ -8,6 +8,7 @@
     General
       - Changed every choice to a decision made in the fight. A stalker or mutant decides each move from his rank and his faction or species when the chance first comes, and keeps that answer 15 s, a mutant 10 s. Nothing is fixed at spawn any more.
       - Changed Kite, Outrange and Flee to keep going once begun. A stalker backing off from an enemy who follows him, or fleeing to a far camp, keeps his decision while he moves.
+      - Changed fleeing stalkers to avoid bases held by mutants (needs xlibs 1.10.2).
       - Changed the discipline of Conduct to a decision in the fight. A stalker decides it again every 15 s, mid-fight too.
       - Fixed held stalkers aiming through walls. A stalker who cannot see his enemy now aims at the spot he last knew him at, not at the enemy's real position.
     Maneuvers
@@ -27,6 +28,12 @@
       - Changed how Reload Cover moves. With a man aiming at him he faces that man, walks to cover and fires back. With nobody aiming at him he runs to it facing his way, weapon up.
         He used to keep whatever he had looked at last, often nothing.
       - Changed Reload Cover to start also when a magazine of 20 rounds or more is down to 7. He orders the reload himself and runs to cover while it plays.
+      - Changed Pickoff to crouch while his crouched shot line stays clear, and to fire single shots at one steady pace whatever his rank. A man aiming only a knife at him no longer ends it.
+      - Changed Retreat to start also for a stalker with no gun, and for a healthy one just hit in the open by an enemy he sees.
+        With someone aiming at him he walks back firing, otherwise he runs to the cover facing his way. A man with no gun always runs.
+      - Changed Flee to run to a camp at least 150 m away, in the direction away from every enemy who can reach him, and to start also for a stalker with no gun.
+        He runs it in steps, keeps the same camp and keeps his rifle on his back from one step to the next.
+      - Added Tactical reload. A stalker in a maneuver who cannot see his enemy tops up a half-empty magazine on the move, so he meets the enemy loaded. A separate toggle, default on.
       - Changed Reload Cover to end only once he is at the cover with a full magazine. It used to end at the cover with the reload still running, or halfway there once the reload was done.
       - Changed Pickoff to end once he loses sight of his enemy. A stalker kept aiming single shots at a spot for 8 seconds after the enemy had gone out of view.
       - Changed Counterflank to end as soon as the stalker targets the player, or once he has turned and cannot see the player or still sees his old enemy. It used to hold him for a fixed 3 seconds, staring at a wall when the player was behind one.

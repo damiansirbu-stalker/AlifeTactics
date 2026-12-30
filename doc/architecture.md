@@ -347,7 +347,8 @@ select (try_maneuver -> _run_selection):
   _find_takeover_refusal: not a companion, the graft registered, outside smart cover, no playing animation, budget left
   _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> unfit -> his answer -> shuffle -> evaluate -> find_destination
   _is_stuck -> _try_take_over: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
-update (run_maneuver -> _update_maneuver): execute, which re-applies the maneuver's state; skip while reloading or in a hit reaction
+update (run_maneuver -> _update_maneuver): skip while reloading or in a hit reaction; try_tactical_reload, then execute, which re-applies the maneuver's state
+       tactical reload: while he does not see his enemy, the reload order at X-Ray's line (`xcombat.get_reload_threshold` x his magazine), skipped by a stationary or STOW entry
 end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the closing speed, then check_end, arrival or the cap; a lost enemy ends it
        an inertia step that ends on arrival or the cap -> _try_renew_maneuver: the filter and the walk for this maneuver, a new spot over 2 m away, one more start; renewed, the takeover stays up
 ```
@@ -359,19 +360,23 @@ counterflank  the player close, the committed target farther  holds, aims at the
 reload_cover  a fresh reload, or 7 rounds or fewer in a        good cover in reach, else any;       body rule      at the cover with a full
               magazine of 20 or more; a man aiming at him     never nearer the watcher than his                   magazine, or the cap
               or watching him                                 distance or the watcher's optimal
-flee          hurt, a threat in reach, the last man,          a far smart with no enemy squad,     STOW; RUN      arrival or the cap
-              not under fire; on its 1 - Intelligence check   away from the threat
-retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
+flee          hurt or unarmed, a threat in reach, the last    a smart 150 m or more away with no   STOW; RUN      arrival or the cap; a step
+              man, not under fire; on its 1 - Intelligence    enemy squad, within 45 degrees of                   that ends with the start still
+              check                                           away from every threat in reach,                    holding renews toward the
+                                                              else 90; later steps keep it                        same smart
+retreat       hurt or unarmed, his spot exposed to a threat   the best cover behind him, else a    body rule;     arrival or the cap
+              in reach; or just hit in the open by a human    clear lane back                      unarmed runs
+              enemy he sees                                                                        facing his path
 kite          a threat too_close: inside his weapon minimum   a clear lane back past his minimum   FIRE; WALK     arrival or the cap
 outrange      the enemy outranged him: inside the enemy's     concealed cover past the enemy's     FIRE; WALK     arrival or the cap
               effective, whose reach x 1.2 stays short of     effective, else a clear lane to it,
               his optimal                                     unless the enemy closes faster than
                                                               or as fast as his backward walk
-pickoff       stalled, and he outranges the enemy             holds                                single; STILL  the safe shot gone: unseen, under fire,
-                                                                                                                  targeted, or back in the enemy's reach
+pickoff       stalled, and he outranges the enemy             holds, crouched while Conduct's      single; STILL  the safe shot gone: unseen, under fire,
+                                                              crouch-eye ray is clear                             aimed at (`_is_aimed_at`), or back in the enemy's reach
 ```
 
-Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is one safety cap for all but flee (`flee_max_ms`).
+Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is the one safety cap for all of them.
 
 Every moving maneuver searches only what he can reach, since a destination cut short leaves the need standing (`_get_reach_m`):
 - Reach is the pace's speed, times the time budget, times the share kept for the route.
@@ -422,7 +427,7 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
 - Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
   Every other entry faces its committed target, firing or not, and Reload cover takes the body rule.
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
-- The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
+- The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors, except Pickoff's fixed band of single shots 1.5 to 2 s apart.
   A stalker outside a maneuver passes through unchanged.
 - The stuck guard (`_is_stuck`) refuses the same trigger picked again in place. It skips a maneuver whose entry says `is_stationary` (counterflank, pickoff), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
 
@@ -544,7 +549,7 @@ Does: burst size and cadence per rank. The defaults are a near-flat band.
 Changes: `set_fire_queue_scale` at spawn, and `get_queue_scales(npc)`, the owner of the rank tables, read by maneuver fire and the Push restore.
 Stops: the interval has a floor, and the defaults keep each rank's rounds per minute at or above vanilla.
 
-A state_mgr fire state reaches the object handler with explicit parameters. Maneuver fire multiplies the same factors through `get_queue_scales`.
+A state_mgr fire state reaches the object handler with explicit parameters. Maneuver fire multiplies the same factors through `get_queue_scales`, Pickoff's fixed band aside.
 
 ### Range
 

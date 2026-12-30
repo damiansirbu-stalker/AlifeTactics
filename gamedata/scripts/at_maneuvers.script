@@ -45,7 +45,8 @@ local function _compute_queue_params(npc, st, override)
         if band then
             local size     = math_random(band[1], band[2])
             local interval = math_random(band[3], band[4])
-            local sk, ik = at_reaction.get_queue_scales(npc)
+            local sk, ik = 1, 1
+            if band ~= _pickoff_band then sk, ik = at_reaction.get_queue_scales(npc) end
             size = math_floor(size * sk + 0.5)
             if size < 1 then size = 1 end
             interval = math_floor(interval * ik + 0.5)
@@ -303,11 +304,14 @@ local function _format_exposure(npc, enemy, state, trigger_cleared)
         xcombat.get_stand_openness(lvid, dir), xcombat.get_crouch_openness(lvid, dir))
 end
 
--- Where the end finds him against his destination, read apart from the arrival check, and his reload: still running, and the orders the maneuver sent.
-local function _format_arrival(npc, state)
-    if not npc then return "dest_m=-1 reloading=- orders=0" end
-    local dest_m = state.dest and math_sqrt(xmath.get_flat_dist(npc:position(), level.vertex_position(state.dest))) or -1
-    return string_format("dest_m=%.1f reloading=%s orders=%d", dest_m, flag(xcombat.is_reloading(npc)), state.reload_orders or 0)
+-- Where the end finds him: his distance to the destination, apart from the arrival check, and to his enemy; his reload and its orders; time since he turned.
+local function _format_arrival(npc, enemy, state, tg)
+    if not npc then return "dest_m=-1 enemy_m=-1 reloading=- orders=0 turned_ms=-1" end
+    local np = npc:position()
+    local dest_m = state.dest and math_sqrt(xmath.get_flat_dist(np, level.vertex_position(state.dest))) or -1
+    local enemy_m = enemy and math_sqrt(xmath.get_flat_dist(np, enemy:position())) or -1
+    return string_format("dest_m=%.1f enemy_m=%.1f reloading=%s orders=%d turned_ms=%d", dest_m, enemy_m, flag(xcombat.is_reloading(npc)),
+        state.reload_orders or 0, state.turned_at and (tg - state.turned_at) or -1)
 end
 
 local function _trace_end(state, tg, reason)
@@ -321,7 +325,7 @@ local function _trace_end(state, tg, reason)
     at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms trigger_cleared=%s reenters=%d steps=%d renew=%s %s %s %s",
         show(state.id), show(state.name), show(maneuver and maneuver.name), show(reason),
         math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, trigger_cleared), state.reenters or 0,
-        (state.renew_step or 0) + 1, state.renew_refusal or "-", _format_arrival(npc, state),
+        (state.renew_step or 0) + 1, state.renew_refusal or "-", _format_arrival(npc, enemy, state, tg),
         _format_exposure(npc, enemy, state, trigger_cleared), npc and at_debug.format_body(npc) or "-")
 end
 
@@ -333,7 +337,7 @@ local function _stop_maneuver(state, tg, reason)
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
     state.renew_step, state.renew_refusal, state.body = nil, nil, nil
-    state.reload_orders, state.reload_pending = nil, nil
+    state.reload_orders, state.reload_pending, state.pickoff_stance, state.flee_smart_id = nil, nil, nil, nil
     _clear_takeover(state)
     state.maneuver = nil
     state.dest = nil
@@ -377,7 +381,7 @@ local function _start_maneuver(npc)
     local enemy = xcombat.resolve_enemy(state.enemy_id)
     if not enemy then _stop_maneuver(state, tg, "enemy_lost") return end
     state.sent = xcombat.set_destination(npc, state.dest)
-    local fire = execute_state(npc, enemy, state)
+    local fire = maneuver.execute(npc, enemy, state, tg)
     state.fire_seen = fire
     state.maneuver_at = tg
     _trace_begin(npc, state, fire)
@@ -721,11 +725,11 @@ local function _on_first_update()
         tostring(cfg.push_enabled), at_conduct.is_spacing_active() and "active" or "INACTIVE")
 end
 
---- Apply the open maneuver's body to him: the one the body rule read at the pick, else the entry's own; the shared execute operation.
-function execute_state(npc, enemy, state)
+--- Apply the open maneuver's body to him: the one the body rule read at the pick, else the entry's own; posture, when given, overrides it.
+function execute_state(npc, enemy, state, posture)
     local body = state.body or state.maneuver
     return xcombat.set_combat(npc, {
-        fire = body.fire, posture = body.posture, movement = body.movement, facing = body.facing, enemy = enemy,
+        fire = body.fire, posture = posture or body.posture, movement = body.movement, facing = body.facing, enemy = enemy,
     })
 end
 

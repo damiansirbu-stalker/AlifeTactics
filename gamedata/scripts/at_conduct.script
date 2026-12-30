@@ -58,14 +58,6 @@ local function _get_stationary_ops()
     return _stationary_ops
 end
 
---- Decide posture by the crouch-eye shot ray: crouch only when the crouched line to the enemy is clear.
---- The third return names the declining gate ("floor"/"ray", nil on crouch) for the [CRPOP] probe.
-local function _select_posture(npc, enemy)
-    local np, ep = npc:position(), enemy:position()
-    if np:distance_to_sqr(ep) < CONDUCT_FLOOR_M * CONDUCT_FLOOR_M then return move.stand, false, "floor" end
-    if xcombat.has_shot_obstacle(np, ep, xcombat.BODY_Y.CROUCH_EYE) then return move.stand, false, "ray" end
-    return move.crouch, true, nil
-end
 
 -- [CRPOP] DEBUG probe: distinct non-zombied NPCs per crouch-admission gate per 60s window (floor/ray count declines, the rest passes).
 local function _add_crpop(gate, npc_id)
@@ -136,7 +128,7 @@ local function _select_hold(npc, id, zombied, enemy, world_operator, crpop_id)
     if zombied then
         want, crouch_clear = move.stand, false
     else
-        want, crouch_clear, decline = _select_posture(npc, enemy)
+        want, crouch_clear, decline = select_posture(npc, enemy)
     end
     if crpop_id and not zombied then _add_crpop(decline or "crouch", crpop_id) end
     local held = { at = time_global(), op = world_operator, want = want }
@@ -300,6 +292,15 @@ local function _on_first_update()
     if not _cover_run_active then
         at_debug.info("Cover run INACTIVE: exe lacks the take-cover destination event; X-Ray's walk to cover applies")
     end
+end
+
+--- Decide posture by the crouch-eye shot ray: crouch only when the crouched line to the enemy is clear; Conduct and Pickoff share it.
+--- The third return names the declining gate ("floor"/"ray", nil on crouch) for the [CRPOP] probe.
+function select_posture(npc, enemy)
+    local np, ep = npc:position(), enemy:position()
+    if np:distance_to_sqr(ep) < CONDUCT_FLOOR_M * CONDUCT_FLOOR_M then return move.stand, false, "floor" end
+    if xcombat.has_shot_obstacle(np, ep, xcombat.BODY_Y.CROUCH_EYE) then return move.stand, false, "ray" end
+    return move.crouch, true, nil
 end
 
 --- True while this NPC's held posture decision is crouch (HUD read).
