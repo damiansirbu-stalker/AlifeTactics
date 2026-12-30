@@ -308,7 +308,7 @@ Not AlifeTactics (base game or your setup):
 - Stalkers seeing you from far off - sight range comes from your creature config, and AlifeTactics adds up to 15 percent by rank and 50 percent with binoculars by day.
 - Stalkers reacting to danger from far off - vanilla's danger distance table holds its duration values. A shot or a ricochet then counts as danger out to 300m.
 
-How It's Built:
+How It Is Built:
 
 The code and patterns are original, built on best practices from the best STALKER modders and on hands-on reverse-engineering of X-Ray and the Anomaly scripts.
 The design stays engine-native and minimal, with event-native pub/sub not polling, work spread across frames via deferred queues and rate limiters, and per-level caches replacing world scans.
