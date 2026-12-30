@@ -256,7 +256,8 @@ local function _check_decision(rec, move, now)
         _decisions[move] = tbl
     end
     local now_s = now / 1000
-    if tbl:get_remaining_ttl(rec.id, now_s) then return tbl:get(rec.id) end
+    local held = tbl:get(rec.id, now_s)
+    if held ~= nil then return held end
     local intelligence = _compute_intelligence(rec)
     if PANIC_MOVES[move] then intelligence = 1 - intelligence end
     local answer = at_core.check_chance(intelligence * _get_personality(rec.species, move))

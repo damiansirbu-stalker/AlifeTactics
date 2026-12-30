@@ -79,8 +79,7 @@ end
 function get_decision(id, action, now_ms)
     local tbl = _decisions[action]
     if not tbl then return nil end
-    if not tbl:get_remaining_ttl(id, now_ms / 1000) then return nil end
-    return tbl:get(id)
+    return tbl:get(id, now_ms / 1000)
 end
 
 --- The held answer, or a draw of Intelligence x his faction's chance held one window; flee draws on 1 - Intelligence. False with no object, nothing stored.
