@@ -49,16 +49,23 @@
     Commitment
       - Added Sneak attack. A stalker whose enemy did not see him walked straight at that enemy, from any distance and again after each maneuver.
         He now does it only at the start of a fight, from close by and behind the enemy's back, crouched all the way, and gives it up when he is hit. Otherwise he takes cover. A separate toggle, default on.
+      - Fixed Sneak attack letting every sudden attack run while Combat, Push, Pull and Hit reaction hold were all off.
+      - Fixed Liquidate on a companion recruited mid-game. While Ignore companions is on, he no longer keeps firing past the hold.
     Conduct
       - Added Cover run. A stalker walked to every new cover, also across open ground with his enemy watching.
         A disciplined one now runs there with his weapon up, when the spot he leaves is open to his enemy and the cover is more than a few steps away. A separate toggle, default on.
       - Changed Weapon spacing. Every armed stalker may now take cover as far back as his weapon still hits, so he no longer creeps toward the enemy with each cover change.
         A disciplined stalker also keeps his weapon's best distance. The submachine gun and sniper settings are gone, replaced by each weapon's own ranges.
+      - Fixed an error with a callstack in the console on an exe without the combat body-state ask. Cover posture turns itself off there with one INACTIVE line.
     Behaviors
       - Changed the Push to press by the attacker's weapon: hard inside its best distance, faster bursts out to its effective range.
       - Changed the Pull to fall back to between the stalker's best distance and his weapon's effective range.
       - Fixed the Push sending a stalker to cover almost on top of his enemy. Its closer cover stops at his weapon's minimum, 8 m for a rifleman, and never under 3 m.
         Under 3 m X-Ray swapped the 2 limits of its cover search.
+      - Fixed the Push and the Pull pressing a wounded enemy. A wounded man is left to the vanilla finisher.
+  Effectiveness
+    Reaction
+      - Fixed stalkers already near you when a save loads ignoring your Reaction, Vision and Discipline sliders until they left and came back.
   Perception
     Sound
       - Fixed Movement noise and Handling noise alerting a stalker who is set to leave you alone, as in a peace zone or after a bribe.

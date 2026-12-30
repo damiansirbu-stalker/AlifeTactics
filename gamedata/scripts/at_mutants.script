@@ -1,4 +1,4 @@
---- at_mutants: the mutant combat driver - tier stat scaling, innate Wild, the decision model over the engine FSM
+--- at_mutants: the mutant combat driver - innate Wild, the decision model over the engine FSM
 
 local math_random, math_min, math_sqrt, math_floor = math.random, math.min, math.sqrt, math.floor
 local time_global, pairs, next, rawget, tostring = time_global, pairs, next, rawget, tostring
@@ -51,7 +51,7 @@ local LAUNCH = { high_leap = LAUNCH_WINDUP, hunting_leap = LAUNCH_WINDUP, catchi
 local NO_CROUCH = { chimera = true, lurker = true }
 
 
--- Every move the adopt line and the MCM tree key on; backstrike arms at adoption, claw checks on contact, the rest decide per beat.
+-- Every move the adopt line and the MCM tree key on; backstrike arms once the enemy is close, claw checks on contact, the rest decide per beat.
 local MOVE_KEYS = {
     "high_leap", "punishing_leap", "hunting_leap", "feral_leap", "catching_leap", "cutoff_leap", "closing_leap", "flee",
     "cloak", "gravity_attack", "claw", "backstrike",
@@ -820,10 +820,10 @@ end
 
 -- Flee gates: hurt, far enough to disengage, an escape route, then not nose-on to the enemy (its cooldown is filtered before the walk).
 local function _find_flee_refusal(mob, rec, _now)
+    if not (_runaway_id and _combat_action_bound) then return "no_runaway" end
     if xmonster.get_monster_health(mob) > _tun_num.survival_frac then return "healthy" end
     local facts = rec.facts
     if facts.dist < _tun_num.flee_min_m then return "near" end
-    if not _runaway_id then return "no_runaway" end
     if xcombat.is_facing(mob, facts.enemy_pos, _tun_num.flee_face_cone) then return "facing" end
     return nil
 end
@@ -885,12 +885,12 @@ local function _try_claw(mob, rec, now)
     _log_fire(rec, MOVE_CLAW, rec.contact_dist)
 end
 
--- Gravity gates: the enemy not shooting at the burer (shield-safe) unless vulnerable, the burer's own range band, line of sight, then facing.
+-- Gravity gates: the burer's own range band, the enemy not shooting at the burer (shield-safe) unless vulnerable, line of sight, then facing.
 -- force_gravi bypasses the engine gravi gate (burer_state_attack_gravi_inline.h:81), so the band, LOS and facing are hoisted here.
 local function _find_gravity_refusal(mob, rec)
     local facts = rec.facts
-    if not facts.vulnerable and xcombat.is_enemy_watching(facts.enemy, mob, _tun_num.threat_cone) then return "watched" end
     if rec.gravi_max and (facts.dist > rec.gravi_max or facts.dist < (rec.gravi_min or 0)) then return "range" end
+    if not facts.vulnerable and xcombat.is_enemy_watching(facts.enemy, mob, _tun_num.threat_cone) then return "watched" end
     if not xcombat.can_see(mob, facts.enemy) then return "unseen" end
     if not xcombat.is_facing(mob, facts.enemy_pos, _tun_num.gravity_cone) then return "facing" end
     return nil
@@ -1058,7 +1058,7 @@ local function _update_mutant(mob, rec, now)
     facts.dist_sqr = dist_sqr
     facts.is_actor = is_actor
     local count = _filter_moves(rec, now)
-    if count == 0 then return end
+    if count == 0 then facts.enemy = nil return end
     facts.aiming = xcombat.is_enemy_watching(enemy, mob, _tun_num.aim_cone)
     facts.vulnerable = _check_enemy_vulnerable(mob, enemy, is_actor, now)
     if rec.leaper then
@@ -1066,6 +1066,7 @@ local function _update_mutant(mob, rec, now)
         facts.moving = rec.moved
     end
     _select_move(mob, rec, now, count)
+    facts.enemy = nil
 end
 
 -- The per-update lane ahead of the beat throttle: the leap outcome, the landing stamp, the steering restore and the claw contact check.
@@ -1204,8 +1205,8 @@ local function _on_entity_unregister(se_obj)
     _skip_until[se_obj.id] = nil
 end
 
--- Release what a dropped record pushed and still owns live: the animation override, a pending gravi force, or a gain restore.
--- Pushed params revert on the next spawn (not serialized).
+-- Release what a dropped record pushed and still owns live: a pending gravi force, a cloak, a gain restore, an armed backstrike.
+-- Pushed params revert when the monster next comes online (not serialized).
 local function _release_mutant(rec)
     local mob = xobject.get_go(rec.id)
     if not mob then return end
@@ -1358,6 +1359,9 @@ end
 local function _on_first_update()
     _runaway_id = rawget(_G, "monster_state") and monster_state.eStateAttack_RunAway or nil
     _apply_enabled()
+    if _active and not (_runaway_id and _combat_action_bound) then
+        at_debug.info("Mutant flee INACTIVE: exe lacks the monster combat-action proposal or the run-away state; flee does not start")
+    end
 end
 
 --- The per-mutant record for one id (the HUD read: moves, windows, the decision clock), nil when not adopted.

@@ -129,7 +129,7 @@ local function _log_hp_complete(timer, npc, id, left)
     at_debug.debug("[HEAL] complete id=%d reason=%s left=%d [%.2fms]", id, reason, left, timer:get_ms())
 end
 
--- GAMMA Anti Lag's medkit scheme locks consume_medkit on db.storage[id].healing_active and clears it only in its heal_hp and heal_bleed.
+-- GAMMA AI Rework's medkit scheme locks consume_medkit on db.storage[id].healing_active and clears it only in its heal_hp and heal_bleed.
 -- Ours replace those functions, so the end of our heal chain clears the lock, or the stalker never heals again.
 local function _clear_heal_lock(id)
     local st = db.storage[id]
@@ -482,8 +482,6 @@ function on_game_start()
     RegisterScriptCallback("npc_on_net_destroy",          _on_net_destroy)
     RegisterScriptCallback("server_entity_on_unregister", _on_entity_unregister)
     RegisterScriptCallback("actor_on_first_update",     _on_actor_first_update)
-    RegisterScriptCallback("on_option_change",          at_debug.update_config)
-    RegisterScriptCallback("mcm_option_restore_default", at_debug.update_config)
 
     _register_heal_patch()
     _register_wounded_trace()

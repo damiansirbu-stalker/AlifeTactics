@@ -1,4 +1,4 @@
---- at_effects_resolver: highest-wins resolver and engine writes for the multi-source combat effects
+--- at_effects_resolver: resolver and engine writes for the multi-source combat effects, each combined by its own rule (max, min or any)
 
 local tostring, IsStalker = tostring, IsStalker
 local RegisterScriptCallback, ini_file = RegisterScriptCallback, ini_file
@@ -65,7 +65,7 @@ local function _apply_binds(npc)
     _apply_aura(npc)
     timer:stop()
     if at_debug.is_on() then
-        at_debug.debug("[EFF] spawn id=%d vrange=%s aura=%s [%.3fms]",
+        at_debug.debug("[EFF] binds id=%d vrange=%s aura=%s [%.3fms]",
             npc:id(), tostring(vrange), _emitting[npc:id()] and "on" or "off", timer:get_ms())
     end
 end
@@ -164,7 +164,7 @@ function resolve(npc, effect)
     return best
 end
 
---- Re-apply the spawn-bound effects (VISION_RANGE, aura) for one NPC after a source invalidated its cache.
+--- Re-apply the effects bound at npc_on_net_spawn (VISION_RANGE, aura) for one NPC after a source invalidated its cache.
 function apply_binds(npc)
     if not (npc and npc:alive()) then return end
     _apply_binds(npc)

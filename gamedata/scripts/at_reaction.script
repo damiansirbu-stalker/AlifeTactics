@@ -53,10 +53,10 @@ local function _log_binds_once(ok_aim, ok_vision, ok_disc)
     if _bind_logged then return end
     _bind_logged = true
     if ok_aim or ok_vision or ok_disc then
-        at_debug.info("Reaction spawn binds active (aim=%s vision=%s discipline=%s)",
+        at_debug.info("Reaction binds active (aim=%s vision=%s discipline=%s)",
             ok_aim and "on" or "off", ok_vision and "on" or "off", ok_disc and "on" or "off")
     else
-        at_debug.info("Reaction INACTIVE: exe lacks the per-NPC spawn binds (PR #594/#603); vanilla behavior applies")
+        at_debug.info("Reaction INACTIVE: exe lacks the per-NPC binds (PR #594/#603); vanilla behavior applies")
     end
 end
 
@@ -201,6 +201,7 @@ local function _compute_vision_range(npc)
     return _vrange[tier]
 end
 
+-- The LTX, then the player's MCM values over it; read at game start too, since stalkers come online before the first update.
 local function _load_config()
     local ini = ini_file(CONFIG_PATH)
     TURN_MAX       = ini:r_float_ex(CONFIG_SECTION, "turn_max") or TURN_MAX
@@ -208,17 +209,15 @@ local function _load_config()
     for name, pair in pairs(_curve_pairs) do
         pair.base = ini:r_float_ex(CONFIG_SECTION, name .. "_base") or pair.base
         pair.pct  = ini:r_float_ex(CONFIG_SECTION, name .. "_rank_pct") or pair.pct
+        pair.base = at_mcm.get_config("rct_" .. name .. "_base") or pair.base
+        pair.pct  = at_mcm.get_config("rct_" .. name .. "_rank_pct") or pair.pct
     end
     _build_curves()
 end
 
 local function _update_config()
     at_debug.update_config()
-    for name, pair in pairs(_curve_pairs) do
-        pair.base = at_mcm.get_config("rct_" .. name .. "_base") or pair.base
-        pair.pct  = at_mcm.get_config("rct_" .. name .. "_rank_pct") or pair.pct
-    end
-    _build_curves()
+    _load_config()
 end
 
 local function _on_first_update()
@@ -240,7 +239,7 @@ function get_queue_scales(npc)
     return sk, ik
 end
 
---- Apply the rank curves and the targeting fixes to one NPC now (the spawn body; a runtime rank change needs this re-key).
+--- Apply the rank curves and the targeting fixes to one NPC now (the npc_on_net_spawn body; a runtime rank change needs this re-key).
 --- The two targeting binds are always-on vanilla fixes (the hit-victim turn, the player-pull dial), never behind the page toggles.
 function apply(npc)
     if not (npc and npc:alive()) then return end

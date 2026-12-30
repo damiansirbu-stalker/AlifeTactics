@@ -165,7 +165,7 @@ local function _on_reload_start(npc, wpn)
     if at_debug.is_on() then
         at_debug.debug("[RELOAD] start id=%d wpn=%s mag_left=%d fighting=%s", state.id,
             wpn and wpn:section() or "?", wpn and wpn:get_ammo_in_magazine() or -1,
-            npc:best_enemy() and "yes" or "no")
+            xcombat.get_best_enemy(npc) and "yes" or "no")
     end
 end
 
@@ -217,7 +217,8 @@ local function _apply_enabled()
     if not (cfg.combat_enabled and cfg.combat_hit_hold) then
         for _, state in pairs(_npc_states) do at_maneuvers.apply_enabled_npc(state, now) end
     end
-    if cfg.combat_enabled or cfg.push_enabled or cfg.pull_enabled or cfg.combat_hit_hold then
+    if cfg.combat_enabled or cfg.push_enabled or cfg.pull_enabled or cfg.combat_hit_hold
+        or (cfg.commitment_enabled and cfg.commitment_sudden_attack) then
         _start_monitor()
     else
         for _, state in pairs(_npc_states) do state.actor_dist_sqr = nil end
@@ -267,12 +268,6 @@ end
 --- The whole combat record store, read-only, for walkers (the debug HUD). Never write through this.
 function get_combat_records()
     return _npc_states
-end
-
---- Best-enemy id fact for NPC id (the loop refreshes it per 600ms), or nil.
-function get_best_enemy(id)
-    local state = _npc_states[id]
-    return state and state.best_enemy_id or nil
 end
 
 --- The reverse-index bucket for target id ({[npc_id]=written_at}), or nil when nobody holds it as enemy.
@@ -352,6 +347,6 @@ function on_game_start()
     RegisterScriptCallback("on_option_change",            _on_option_change)
     RegisterScriptCallback("mcm_option_restore_default",  _on_option_change)
     if not (xcombat.on_reload_start(_on_reload_start) and xcombat.on_reload_stop(_on_reload_stop)) then
-        at_debug.info("Reload Cover INACTIVE: exe lacks the NPC reload events (PR #611); row inert")
+        at_debug.info("Reload events INACTIVE: exe lacks the NPC reload events (PR #611); Reload Cover's fresh-reload trigger and Pull's reload cause are inert")
     end
 end

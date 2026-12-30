@@ -12,6 +12,7 @@ local LTX_PATH    = "alifetactics\\at_maneuvers_config.ltx"
 local LTX_SECTION = "at_maneuvers"
 
 local HOLD_WINDOW_MS = 2000
+local FROM_DEATH_CALLBACK = "from_death_callback"
 local QUEUE_KINDS = { "w_pistol", "w_shotgun", "w_rifle", "w_smg", "w_sniper" }
 local STUCK_MOVE_M   = 2
 local STUCK_MOVE_SQR = STUCK_MOVE_M * STUCK_MOVE_M
@@ -418,7 +419,6 @@ local function _trace_decision(state, _enemy, result)
 end
 
 local function _find_takeover_refusal(npc)
-    if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return "companion" end
     if not xgraft.register_takeover(npc, SPEC) then return "no_logic" end
     local can_take_over, why = _can_take_over(npc)
     if not can_take_over then return why end
@@ -483,6 +483,7 @@ local function _run_selection(npc, state, tg)
         state.stall_set = false state.stuck_trigger = nil
         return
     end
+    if not at_core.is_in_gate(state) then return end
     if _find_takeover_refusal(npc) then return end
 
     local maneuver, dest = _select_maneuver(npc, enemy, state, tg)
@@ -500,7 +501,7 @@ local function _check_sight_lost(state, maneuver, sight_id)
     state.sight_lost_count = (state.sight_lost_count or 0) + 1
     if state.sight_lost_count < 3 then return end
     state.sight_warned = true
-    at_debug.warn("[CMB] sight_lost id=%d maneuver=%s threat=%d sight=%d - committed-target sight lost (f015 regression)",
+    at_debug.warn("[CMB] sight_lost id=%d maneuver=%s threat=%d sight=%d - committed-target sight lost",
         state.id, maneuver.name, state.enemy_id, sight_id)
 end
 
@@ -519,7 +520,7 @@ local function _update_maneuver(npc, state, tg)
     if not state.escape_warned and not xgraft.is_takeover_current(npc)
         and not xcombat.is_staggering(npc) then
         state.escape_warned = true
-        at_debug.warn("[CMB] escape id=%d maneuver=%s op=%s - an unblocked action holds the slot under an open maneuver (denylist gap, t148)",
+        at_debug.warn("[CMB] escape id=%d maneuver=%s op=%s - an unblocked action holds the slot under an open maneuver (denylist gap)",
             state.id, maneuver.name, xcombat.get_operator(npc))
     end
     if xcombat.is_reloading(npc) then return end
@@ -655,7 +656,8 @@ local function _register_graft(npc)
     end
 end
 
-local function _on_hit(npc, amount)
+local function _on_hit(npc, amount, _local_direction, _who, bone_index)
+    if bone_index == FROM_DEATH_CALLBACK then return end
     if not npc or not amount or amount <= 0 then return end
     if not cfg.combat_hit_hold then return end
     local state = at_core.get_combat_record(npc:id())

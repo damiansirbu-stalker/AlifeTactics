@@ -51,8 +51,8 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - Intelligence: the stalker pair keys to his rank (Combat General), the mutant pair to the map's danger tier (Mutants General, `xlevel.get_danger_tier`).
 - The answers live in one xttltable per move, keyed by id, owned by `at_faction` for stalkers (`check_decision`, `get_decision`) and `at_mutants` for mutants (`_check_decision`).
   A held answer is read with the caller's time and crosses no bridge. The record teardown drops a stalker's answers, the record drop a mutant's, and a stalker back online draws again.
-- A value is chosen in the fight. Keeping one from spawn or for life is not good practice and is done only where nothing else can work, and each value kept names its reason here:
-  the Wild numbers, the individual's body; the healing charge, drawn at spawn and saved so a load does not re-roll it, until its own task moves it to first need.
+- A value is chosen in the fight. Keeping one for a whole stay online or for life is not good practice and is done only where nothing else can work, and each value kept names its reason here:
+  the Wild numbers, the individual's body; the healing charge, drawn the first time he comes online and saved, so neither a later return online nor a load re-rolls it, until its own task moves it to first need.
 
 A decision moment reads his answer, in one of two shapes:
 - A selection filters, shuffles, then checks premises. The filter reads tables first, MCM toggle, cooldown keys, and for stalkers the scope and the rate limit, then draws or reads the answer last.
@@ -114,11 +114,11 @@ Combat           General           at_faction, at_core     the Intelligence pair
                  Behaviors         at_behaviors            the core loop
 Effectiveness    Accuracy          at_accuracy             the shot dispersion callback
                  Crossfire         at_crossfire            npc_on_before_hit
-                 Reaction          at_reaction             the spawn binds, the shot callback
-                 Discipline        at_reaction             the spawn bind
+                 Reaction          at_reaction             npc_on_net_spawn, the shot callback
+                 Discipline        at_reaction             npc_on_net_spawn
                  Range             none                    planned
 Perception       Sound             at_sound                the hear callback, on_enemy_eval, a 500ms pass
-                 Vision            at_reaction             the spawn bind
+                 Vision            at_reaction             npc_on_net_spawn
                  Danger            at_danger               the xr_danger patch
 Mechanics        Healing           at_healing              the xr_eat_medkit patch, a 200ms pass
                  Jamming           at_jam                  the misfire functor
@@ -151,11 +151,11 @@ at_world_trace (with at_world_trace_mutants), at_hud: registered only while thei
 ![Control loop](img/control-loop.png)
 
 - `_run_monitor` registers from `actor_on_first_update` and re-arms after a save load, because time events do not survive a load. It re-arms first, so an error costs a pass, not the loop.
-- It runs while Combat, Push, Pull or Hit reaction hold is enabled (`at_core._apply_enabled`).
+- It runs while Combat, Push, Pull, Hit reaction hold or Sneak attack is enabled (`at_core._apply_enabled`); Sneak attack reads the best-enemy clock the loop keeps.
 - `monster_on_update` is a scheduler-cadence callback, not a render frame. A cadence gate inside it is a legitimate carrier.
 
 Lifecycle of a stalker record:
-- Born at `npc_on_net_spawn`. The spawn binds of Reaction, Vision, Discipline and Gear apply at the same moment.
+- Born at `npc_on_net_spawn`, each time he comes online. The binds of Reaction, Vision, Discipline and Gear apply at the same moment.
 - Death or a wound clears the maneuver, the Push and Pull windows and the hit hold in the next pass.
 - Deleted in one teardown on `npc_on_net_destroy` and `server_entity_on_unregister`.
 
@@ -171,7 +171,7 @@ Stops: the record dies in the teardown above.
 
 ```
 _npc_states[id] field           writer                    meaning
-id, ran_at{}                    at_core (spawn)           identity, the per-check clocks
+id, ran_at{}                    at_core (net_spawn)       identity, the per-check clocks
 hit_at, hit_by                  at_core (hit)             the last landed hit: time and shooter id
 reloading, reload_at            at_core (reload edges)    the reload window, from the engine reload events
 actor_dist_sqr                  the loop                  squared distance to the player
@@ -186,7 +186,7 @@ push_*, pull*                   at_behaviors              the open press and pul
 - `_best_enemy_of` maps a target id to the stalkers holding it as best enemy. The loop writes both directions. A reader takes candidates from `get_threats` and checks its predicates live.
 - The start budget `_starts` is a sliding-window counter (xttltable) in four buckets, tier (impose, compose) x target (player, NPC).
   `[at_core]` in `at_maneuvers_config.ltx` sets it. Only a start spends.
-- The budget publics are `check_start`, `add_start`, `get_bucket` and `can_start`. The record publics are `get_combat_record`, `get_combat_records`, `get_best_enemy` and `get_threats`.
+- The budget publics are `check_start`, `add_start`, `get_bucket` and `can_start`. The record publics are `get_combat_record`, `get_combat_records` and `get_threats`.
   The predicates are `has_recent_hit`, `is_enemy_back_turned`, `is_enemy_vulnerable`, `is_in_gate` and `check_chance`.
   `create_config_reader(path, section)` gives every system the readers of its LTX section over `xltx`, read_int and read_float with a default, and the handle for string keys.
 
@@ -221,7 +221,7 @@ A rank change shows within about 11 minutes, since rows leave only in the sweep 
 ### Effects resolver
 
 Does: combines each effect channel and owns its engine write. It is a registry of Strategy providers (`at_effects_resolver.script`).
-Changes: `set_view_distance_factor` and the aura at spawn, hit power on before-hit, dispersion on the shot callback.
+Changes: `set_view_distance_factor` and the aura at `npc_on_net_spawn`, hit power on before-hit, dispersion on the shot callback.
 Stops: a single-source value stays in its owning module.
 
 ![Effects fan-in](img/effects-resolver.png)
@@ -235,7 +235,7 @@ VISION_RANGE     max       at_reaction: the rank curve; at_gear: binoculars by d
 AURA             OR        at_gear: any artefact class
 ```
 
-- `register(effect, fn)` adds a provider, `resolve(npc, effect)` combines, `apply_binds(npc)` re-applies the spawn-bound effects after a source invalidates its cache.
+- `register(effect, fn)` adds a provider, `resolve(npc, effect)` combines, `apply_binds(npc)` re-applies the effects bound at `npc_on_net_spawn` after a source invalidates its cache.
 - A provider walks the NPC on its first call and caches in its module. The `net_spawn` applier is the first caller, so the walk stays out of the hit and shot callbacks.
 - The aura particle has no stop path, because `stop_particles` trips the engine bone assert on a non-renderable bone. It dies with the game object.
 
@@ -337,14 +337,15 @@ check_end          every end check while open          a reason, or nil         
   Reload cover's own `execute` orders the reload first, then calls it.
 - An action's `initialize` and `finalize` belong to the graft: the start and the release are the machinery's, the same for every maneuver.
 Changes: destination, fire intent, posture, movement and facing, set once and re-applied on the update check.
-Stops: one open maneuver per stalker, bounded by the impose budget, ended on arrival, the cap or a broken premise, cleared on a wound, death and despawn.
+Stops: one open maneuver per stalker, bounded by the impose budget, ended on arrival, the cap or a broken premise, cleared on a wound, death, going offline and release.
 In an emission or a psi storm (`xlevel.is_surge()`) with Emission override on (`combat_emission_override`), no maneuver starts and the open one ends with reason `surge`.
 Maneuvers is the only AT system that writes a destination (`xcombat.set_destination`). The hit hold keeps running, because `_update_hold()` runs before the begin and end checks.
 
 ```
 select (try_maneuver -> _run_selection):
-  fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker
-  _find_takeover_refusal: not a companion, the graft registered, outside smart cover, no playing animation, budget left
+  _can_maneuver: the Combat toggle, not a companion
+  fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker; inside the gate radius
+  _find_takeover_refusal: the graft registered, outside smart cover, no playing animation, budget left
   _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> unfit -> his answer -> shuffle -> evaluate -> find_destination
   _is_stuck -> _try_take_over: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
 update (run_maneuver -> _update_maneuver): skip while reloading or in a hit reaction; try_tactical_reload, then execute, which re-applies the maneuver's state
@@ -422,7 +423,7 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
   A single order starts no reload about one time in five, and the gate alone stops the repeats: a reloading stalker skips the update, and a full magazine is over the line.
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
 - The committed enemy is the threat the maneuver set. Update and end resolve it and do not read best_enemy again.
-  Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`). A dead or despawned enemy ends the maneuver.
+  Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`). An enemy who dies, goes offline or is released ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
 - Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
   Every other entry faces its committed target, firing or not, and Reload cover takes the body rule.
@@ -439,7 +440,8 @@ Stops: it only refuses, and xray picks the next action. A transition that does n
 
 ```
 npc_on_combat_action_switch (xcombat.on_action_switch) -> _on_action_switch: flags.allow = false (at_commitment.script)
-  kill_enemy, kill_if_not_visible -> take_cover, get_ready_to_kill : held while he sees the enemy, the lane is clear (can_kill_member), fire_make_sense
+  kill_enemy, kill_if_not_visible -> take_cover                    : held while he sees the enemy, the lane is clear (can_kill_member), fire_make_sense
+  kill_enemy, kill_if_not_visible -> get_ready_to_kill             : held while he sees the enemy, the lane is clear (can_kill_member)
   detour_enemy -> take_cover                                       : held while blind, released on sight
 npc_on_best_cover_repick (xcombat.on_cover_repick) -> _on_cover_repick: denies the swap that clears InCover
 npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_state, the sudden_attack operator only
@@ -449,7 +451,7 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 - `kill_enemy` requires `InCover` (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::add_actions`), and a re-pick clears it before the exit is proposed.
   Holding the cover keeps the exit unselectable.
 - `commitment_hold_s` caps one continuous refusal. An allowed switch resets it.
-- At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`). It needs an at_core record, so a companion never liquidates.
+- At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`). It needs an at_core record and refuses a companion while `combat_ignore_companions` is on, one recruited after he came online too.
   The first deferral reads his liquidate answer before the vulnerability read and spends a compose start. A no or a dry bucket ends the hold.
 - xray sets `UseSuddenness` at every start of the combat planner, a maneuver's hand-back included, keeps it while the enemy does not see him and no group member is in combat,
   and with it on `sudden_attack` is the only open action: a straight walk or run to the enemy's remembered position (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::initialize`).
@@ -502,7 +504,7 @@ Pull (_try_open_pull, _update_pull_npc): no held no, a human target, his pull an
 ```
 
 - Pull outranks Push. The Conduct handlers apply the pull overlay after the push cap.
-- A write happens on a transition against the per-NPC mirrors, and clears on cause end, toggle-off, takeover, a wound, death, despawn and unregister.
+- A write happens on a transition against the per-NPC mirrors, and clears on cause end, toggle-off, takeover, a wound, death, going offline and release.
 
 ## Effectiveness
 
@@ -528,7 +530,7 @@ Stops: enemies (`xcreature.is_enemy`) take full damage, and the player as shoote
 ### Reaction
 
 Does: aim speed, tracking lock and target lead per rank, plus the two always-on targeting fixes.
-Changes: a bind at spawn, and a lead recompute on the shot callback.
+Changes: a bind at `npc_on_net_spawn`, and a lead recompute on the shot callback.
 Stops: aim stays under the max aim angle and above the global baseline. The player's difficulty holds.
 
 ```
@@ -546,7 +548,7 @@ npc_shot_dispersion -> _on_shot_lead, once per second per NPC: predict = clamp(r
 ### Discipline
 
 Does: burst size and cadence per rank. The defaults are a near-flat band.
-Changes: `set_fire_queue_scale` at spawn, and `get_queue_scales(npc)`, the owner of the rank tables, read by maneuver fire and the Push restore.
+Changes: `set_fire_queue_scale` at `npc_on_net_spawn`, and `get_queue_scales(npc)`, the owner of the rank tables, read by maneuver fire and the Push restore.
 Stops: the interval has a floor, and the defaults keep each rank's rounds per minute at or above vanilla.
 
 A state_mgr fire state reaches the object handler with explicit parameters. Maneuver fire multiplies the same factors through `get_queue_scales`, Pickoff's fixed band aside.
@@ -594,7 +596,7 @@ actor_on_hud_animation_mark, a knife swing -> _find_swing_target, the nearest st
 ### Vision
 
 Does: acquisition speed and view range per rank.
-Changes: `set_vision_speed` at spawn, the step of the detection accumulator (`visual_memory_manager.cpp`, `CVisualMemoryManager::update`), and a VISION_RANGE provider.
+Changes: `set_vision_speed` at `npc_on_net_spawn`, the step of the detection accumulator (`visual_memory_manager.cpp`, `CVisualMemoryManager::update`), and a VISION_RANGE provider.
 Stops: the formula has no transparency term, so speed does not see through cover. Speed starts at vanilla for a novice and rises with rank.
 
 ### Danger
@@ -635,7 +637,7 @@ Stamp grades, weakest first:
   The state manager counts a position as reached while the sight carries an animpoint direction (`state_mgr_direction.script`).
 - The active reaction runs one stage-2 give-up band, then a standing watch until the config inertion decays.
 - `_is_squad_engaged` skips it while a squadmate holds a live enemy.
-- The install adds the monolith sub-scheme's four actions to `state_mgr.combat_action_ids`, and patches three rx_ff members: the friendly-fire freeze, the over-hold and the blocked-shot lane test.
+- The install adds the monolith sub-scheme's four actions to `state_mgr.combat_action_ids`, and patches four rx_ff members: the friendly-fire freeze (`finalize`), the over-hold (`evaluate`), the blocked-shot lane test (`check_in_los`) and its aim at a boneless enemy (`check_all_in_los`).
 - Distant hits (`danger_hit_bypass`) answers a hit danger past the ignore distance, after the relation, alive and combat-ignore checks.
 - Emission override (`danger_emission_override`): in an emission or a psi storm no stamp counts (`_has_live_stamp`) and Distant hits is off,
   so no stamp walks a sheltered stalker out.
@@ -648,7 +650,7 @@ The DLTX `mod_xr_danger_at.ltx` deletes the dead perceive keys of the `EDangerPe
 ### Healing
 
 Does: active first aid: a heal-rate multiplier, a pause while fighting, a per-rank medkit charge, a limp and heal gesture. It is a Decorator over three xr_eat_medkit members.
-Changes: `heal_hp`, `heal_bleed` and `consume_medkit` at `on_game_start`, the charge at spawn, the limp pose on a 200ms monitor.
+Changes: `heal_hp`, `heal_bleed` and `consume_medkit` at `on_game_start`, the charge the first time he comes online, the limp pose on a 200ms monitor.
 Stops: bleed staunching stays vanilla. The animations play only near the player.
 
 ```
@@ -743,7 +745,7 @@ monster_on_update -> at_mutants._on_mob_update
     _filter_moves (the species envelope, toggle, cooldowns, then the held answer per move, flee on 1 - Intelligence)
       -> shuffle -> up to candidates: leaps / gravity / cloak / backstrike / flee, the first fire wins
 monster_on_combat_action -> proposes the run-away substate while a flee window holds
-before-hit callbacks: damage dealt (shit.draftsman) and taken (monster_on_before_hit); a 1.0 track skips the write
+before-hit callbacks: on the player the after-hit hold (actor_on_before_hit), on a mutant the hit the cloak reads (monster_on_before_hit), on a stalker a strike trace (npc_on_before_hit)
 ```
 
 The General page holds `mut_int_base`, `mut_int_rank_pct` and `mut_wild`.
@@ -772,7 +774,7 @@ Pacing:
 A species page lists the moves the mod drives for that species, in up to three sections in this order:
 - NEW MOVES, attacks vanilla does not fire for the species: the seven leaps, claw, backstrike, flee.
 - MANAGED MOVES, the creature's attacks this mod times: the gravity throw, the cloak.
-- INFLUENCED MOVES, abilities whose numbers Wild spreads at spawn: gravity numbers, telekinesis, psi tube, stamina, aura, detection.
+- INFLUENCED MOVES, abilities whose numbers Wild spreads at adoption: gravity numbers, telekinesis, psi tube, stamina, aura, detection.
 
 The pages are chimera, bloodsucker, burer, controller, poltergeist, dog, boar, snork, pseudodog, gigant, cat, flesh, fracture, karlik, tushkano.
 `[pages]` folds a subclass into its base page: lurker under chimera, psysucker under bloodsucker, psy_dog under pseudodog.
@@ -806,7 +808,7 @@ The moves:
   The forced flag bypasses the engine gate (`burer_state_attack_gravi_inline.h`). The flag clears after `release_ms`.
   The handler checks the range band (`Gravi_MinDist`, `Gravi_MaxDist`), line of sight and facing.
 - Cloak, bloodsucker: aimed at or hit recently, outside point blank and visible, it forces `no_visibility` for a short window.
-- Flee, on its held answer drawn on 1 - Intelligence: low health, the player far enough away, and the mutant not facing its enemy. The proposal subscriber proposes `eStateAttack_RunAway` for the window.
+- Flee, on its held answer drawn on 1 - Intelligence: low health, its enemy far enough away, and the mutant not facing that enemy. The proposal subscriber proposes `eStateAttack_RunAway` for the window.
   The bloodsucker and psysucker carry no flee, because their state manager applies a proposal above the attack substates (`bloodsucker_state_manager.cpp`).
 - The charge, the engine run-attack, stays the engine's. The completion relay traces it.
 
@@ -858,7 +860,7 @@ Without a hook the consuming feature does not act, and the engine keeps its own 
 hook                                       consumer                       without it
 npc_on_combat_action_switch (PR #595)      Commitment                     probed, inert
 npc_on_best_cover_repick (PR #607)         Commitment cover pin           probed, the switch veto alone holds
-NPC reload events (PR #611)                Reload Cover                   probed, the maneuver is inert
+NPC reload events (PR #611)                Reload Cover, Pull             probed, Reload Cover's fresh-reload trigger and Pull's reload cause are inert
 npc_on_get_min/max_combat_dist (PR #563)   Weapon spacing, Push, Pull     probed, the engine bands apply
 set_aim_params (PR #594)                   Reaction, Target Lead          probed, vanilla aim and the global lead
 set_fire_queue_scale (PR #603)             Discipline, Push               probed, vanilla bursts
@@ -867,11 +869,12 @@ set_visible_enemy_bias (PR #637)           the player bias fix            vanill
 set_movement_hold (PR #645)                Hit reaction hold              vanilla movement
 set_vision_speed                           Vision                         vanilla detection
 set_health_restore_boost                   Gear chemical regen            the chemical strength joins DAMAGE_RESIST
-npc_on_combat_set_body_state               Conduct posture                vanilla posture
+npc_on_combat_set_body_state               Conduct posture                probed, vanilla posture
 npc_on_take_cover_destination              Conduct cover run              probed, X-Ray's walk to cover
 npc_on_combat_set_body_state               Commitment sudden attack       probed, xray's sudden attack runs
 the misfire functor (xr_weapon_jam)        Jamming                        probed, inert
 the monster hook set (xmonster)            Mutants                        probed, inert
+the run-away relay (xmonster)              Mutant flee                    probed, flee does not start
 ```
 
 ## Extension points
@@ -890,7 +893,7 @@ the monster hook set (xmonster)            Mutants                        probed
 - Composition: Danger, Healing, Jamming and Maneuvers patch whichever vanilla script wins the slot, and the combat brain the takeover borrows from may be vanilla or an overhaul.
 - grok_bo: `at_compat.script` is a Decorator over grok_bo's `npc_on_before_hit`. grok_bo applies player-to-NPC damage itself and drops DAMAGE_RESIST.
   The wrapper heals back the resisted fraction of the health grok_bo removed. It installs at `actor_on_first_update` and is inert without grok_bo.
-- Persistence: AT saves nothing. Every record, roll and pending set rebuilds after a load, and the monitor re-arms.
+- Persistence: AT saves only the healing charge, two se vars per stalker (`at_healing`). Every other record, roll and pending set rebuilds after a load, and the monitor re-arms.
 - Companions: `combat_ignore_companions` keeps the takeover, the graft and the mutant driver off companions.
 - Engine baselines: AT runs on top of engine combat timers that are console settings, and reads only `ai_aim_min_speed` (`at_reaction.script:85`), so a modpack that changes the rest moves the engine side of AT's timing.
   Defaults (xray `c61f18ba6`, the same on both lines): `ai_hold_position_inertia_base` 1000 plus `_random` 2000 ms, `ai_crouch_look_out_delta` 5000, `ai_wait_in_smart_cover_time` 30000, `ai_cover_detour_time` and `ai_cover_unknown_time` 120000 (a cover marked dangerous),

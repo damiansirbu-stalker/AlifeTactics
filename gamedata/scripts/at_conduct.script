@@ -27,6 +27,7 @@ local _pull = {}
 local _spacing_counter = { calls = 0, us = 0, last = 0 }
 local _spacing_active = false
 local _cover_run_active = false
+local _posture_active = false
 local _crpop = { at = 0, gates = {} }
 
 local function _load_config()
@@ -38,7 +39,7 @@ local function _load_config()
         for word in string_gmatch(raw, "[%w_]+") do set[word] = true end
         return set
     end
-    DECIDE_MS       = read_int("decide_ms", 3000)
+    DECIDE_MS       = read_int("decide_ms", 5000)
     CONDUCT_FLOOR_M = read_int("conduct_floor_m", 20)
     SPACING_TTL_MS  = read_int("spacing_ttl_ms", 5000)
     local cover_run_min_m = read_int("cover_run_min_m", 4)
@@ -245,7 +246,7 @@ local function _on_cover_changed(npc, cover_pos)
     local id = npc:id()
     local row = _spacing[id]
     if not (row and (row.eff_min or row.eff_max)) and not _push_max[id] and not _pull[id] then return end
-    local enemy = npc:best_enemy()
+    local enemy = xcombat.get_best_enemy(npc)
     if not enemy then return end
     local pull = _pull[id]
     at_debug.debug("[SPACING] pick id=%d cover_to_enemy=%.1fm min=%s max=%s push=%s pull=%s",
@@ -284,8 +285,11 @@ end
 local function _on_first_update()
     at_debug.update_config()
     at_debug.info("Conduct initialized (posture=%s spacing=%s cover_run=%s)",
-        tostring(cfg.conduct_posture), _spacing_active and tostring(cfg.conduct_spacing) or "INACTIVE",
+        _posture_active and tostring(cfg.conduct_posture) or "INACTIVE", _spacing_active and tostring(cfg.conduct_spacing) or "INACTIVE",
         _cover_run_active and tostring(cfg.conduct_cover_run) or "INACTIVE")
+    if not _posture_active then
+        at_debug.info("Cover posture INACTIVE: exe lacks the combat body-state ask; vanilla posture applies")
+    end
     if not _spacing_active then
         at_debug.info("Weapon spacing INACTIVE: exe lacks the combat-distance asks (#563); engine bands apply")
     end
@@ -336,7 +340,7 @@ end
 
 function on_game_start()
     _load_config()
-    RegisterScriptCallback("npc_on_combat_set_body_state", _on_combat_body_state)
+    _posture_active = xcombat.on_combat_body_state(_on_combat_body_state)
     RegisterScriptCallback("server_entity_on_unregister",  _on_entity_unregister)
     RegisterScriptCallback("actor_on_first_update",        _on_first_update)
     _spacing_active = xcombat.on_get_min_combat_dist(_on_min_dist)

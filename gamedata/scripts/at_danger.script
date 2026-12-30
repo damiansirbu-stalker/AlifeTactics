@@ -324,7 +324,7 @@ local function _is_squad_engaged(npc)
 	for k in squad:squad_members() do
 		if k.id ~= own_id then
 			local member = db.storage[k.id] and db.storage[k.id].object
-			if member and member:alive() and member:best_enemy() then
+			if member and xcombat.get_best_enemy(member) then
 				engaged = true
 				break
 			end
@@ -872,6 +872,11 @@ function at_evaluator_check_danger:evaluate()
 		return false
 	end
 
+	local st = db.storage[self.object:id()]
+	if not (st and st.danger_flag) then
+		return false
+	end
+
 	if not (IsStalker(self.object)) then
 		return false
 	end
@@ -889,11 +894,6 @@ function at_evaluator_check_danger:evaluate()
 	end
 
 	if (not at_faction.is_participant(self.object)) then
-		return false
-	end
-
-	local id = self.object:id()
-	if not (db.storage[id].danger_flag) then
 		return false
 	end
 
@@ -1058,7 +1058,7 @@ local _orig_verso_finalize
 local function _rx_ff_finalize(self)
 	_orig_verso_finalize(self)
 	local npc = self.object
-	if npc and npc:alive() and not npc:best_enemy() then
+	if npc and npc:alive() and not xcombat.get_best_enemy(npc) then
 		if at_debug.is_on() then at_debug.debug("[FF] release id=%d -> idle (enemy cleared)", npc:id()) end
 		state_mgr.set_state(npc, "idle")
 	end
@@ -1070,7 +1070,7 @@ local _orig_dont_shoot_eval
 local function _rx_ff_dont_shoot(self)
 	if not _orig_dont_shoot_eval(self) then return false end
 	local npc = self.object
-	local be = npc and npc:best_enemy()
+	local be = npc and xcombat.get_best_enemy(npc)
 	if be and not xcombat.can_kill_member(npc, be:position()) then
 		db.storage[npc:id()].rx_dont_shoot = false
 		self.st.__hold_until = nil
@@ -1103,7 +1103,7 @@ local function _get_lane_aim(be)
 end
 
 local function _rx_ff_check_all_in_los(self)
-	local be = self.object:best_enemy()
+	local be = xcombat.get_best_enemy(self.object)
 	if not be then return false end
 	local be_pos = _get_lane_aim(be)
 	if self:check_in_los(db.actor, be, be_pos) == true then

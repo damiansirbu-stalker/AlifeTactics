@@ -275,7 +275,7 @@ local function _read_body(npc, state, facts)
     return aimer, dist
 end
 
--- The cover search of Reload cover, Change cover, both flanks and Assault: a good cover, else any, around search_pos inside his reach.
+-- The cover search of Reload cover: a good cover, else any, around search_pos inside his reach.
 -- It is never nearer the threat than his distance or the threat's optimal range, the smaller; it returns the vertex and the result, or nil and why.
 local function _find_maneuver_cover(npc, state, facts, search_pos)
     local reach = _get_reach_m(npc, facts, REACH_PATH_FRAC)
@@ -701,11 +701,11 @@ function find_unfit(maneuver, npc, facts)
 end
 
 --- Tactical reload, a rule in every running maneuver's update: while he does not see his enemy he tops up a magazine at or under X-Ray's reload line.
---- Skipped by a maneuver that holds in place or puts the weapon away; state.reload_pending marks the reload ordered, for its one trace line.
+--- Skipped by a stationary or STOW maneuver and by Reload cover's own near-empty order; state.reload_pending marks the order, for its one trace line.
 function try_tactical_reload(npc, enemy, state)
     local maneuver = state.maneuver
     local body = state.body or maneuver
-    local mag = cfg.maneuver_tactical_reload and not maneuver.is_stationary and body.fire ~= xcombat.STOW
+    local mag = cfg.maneuver_tactical_reload and not maneuver.is_stationary and body.fire ~= xcombat.STOW and state.trigger ~= TRIGGER_NEAR_EMPTY
         and not (enemy and xcombat.can_see(npc, enemy)) and xcombat.get_ammo_mag_size(npc)
     local line = mag and math_floor(mag * xcombat.get_reload_threshold())
     if not line or not _try_reload_order(npc, state, line) then

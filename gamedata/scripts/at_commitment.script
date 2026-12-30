@@ -84,10 +84,11 @@ local function _log_refused(hold, to_op)
     hold.refused[to_op] = (hold.refused[to_op] or 0) + 1
 end
 
--- The at_core record first: a stalker without one (a companion under "ignore companions") never liquidates; then his held answer.
+-- The at_core record first, then a companion under "ignore companions" (one recruited online keeps his record); both never liquidate. Then his held answer.
 local function _try_extend_hold(hold, npc, enemy, tg, id, label)
     if not cfg.commitment_liquidate then return false end
     if not at_core.get_combat_record(id) then return false end
+    if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return false end
     if tg - hold.since > _hold_cap_ms + VULNERABLE_EXTEND_MS then return false end
     if not hold.vuln and not at_faction.check_decision(id, "liquidate", tg) then return false end
     local vuln, why = at_core.is_enemy_vulnerable(enemy, npc)
@@ -124,7 +125,7 @@ end
 
 local function _log_census(npc, from_op, to_op)
     if not at_debug.is_on() then return end
-    local enemy = npc:best_enemy()
+    local enemy = xcombat.get_best_enemy(npc)
     if not enemy then return end
     local id = npc:id()
     local tg = time_global()
@@ -222,7 +223,7 @@ local function _on_action_changed(npc, prev_op, new_op)
         return
     end
     if not at_debug.is_on() then return end
-    local enemy = npc:best_enemy()
+    local enemy = xcombat.get_best_enemy(npc)
     if not enemy then return end
     if not _op_names then _resolve_ops() end
     at_debug.debug("[CMT] switch id=%d %s->%s sees=%s dist=%.0f", id, _get_op_name(prev_op), _get_op_name(new_op),
@@ -342,7 +343,7 @@ local function _on_best_cover_changed(npc, cover_pos, is_smart_cover, smart_cove
     local maneuver = at_maneuvers.get_maneuver(id)
     local watched = _hold[id] ~= nil or maneuver ~= nil
     if not watched then
-        local enemy = npc:best_enemy()
+        local enemy = xcombat.get_best_enemy(npc)
         watched = enemy ~= nil
     end
     if not watched then return end

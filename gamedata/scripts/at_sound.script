@@ -174,7 +174,7 @@ end
 
 -- A standing glance at a heard creature: same-state look refresh only - no danger stamp, no scheme entry.
 local function _try_glance(npc, id, tg, pos, source)
-    if npc:best_enemy() then return end
+    if xcombat.get_best_enemy(npc) then return end
     if npc:movement_type() ~= move.stand then return end
     local sm = db.storage[id] and db.storage[id].state_mgr
     if not (sm and sm.target_state) then return end

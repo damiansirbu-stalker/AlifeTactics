@@ -367,28 +367,8 @@ local function build_path(key)
     return "at/" .. (_key_to_tab[key] or "development") .. "/" .. key
 end
 
-cfg, get_config, load_config = xmcm.create_config("at", defaults, build_path)
-
-local function _apply_defaults(gui, msg)
-    local config = axr_main.config
-    for k, v in pairs(defaults) do
-        config:w_value("mcm", build_path(k), v)
-    end
-    config:save()
-    load_config()
-    SendScriptCallback("mcm_option_restore_default")
-    if gui then
-        if gui.owner and gui.owner.SetMsg then
-            gui.owner:SetMsg(msg, 5)
-        end
-        if gui.On_Cancel then
-            gui:On_Cancel()
-        end
-    end
-    if db.actor then
-        news_manager.send_tip(db.actor, msg, nil, nil, 5000)
-    end
-end
+local reset_config
+cfg, get_config, load_config, reset_config = xmcm.create_config("at", defaults, build_path)
 
 local function _disable_ctrl(ctrl) ctrl:Enable(false) end
 local function _set_cap_color(cap, clr) cap:TextControl():SetTextColor(clr) end
@@ -413,7 +393,7 @@ local function _on_option_change()
 end
 
 function btn_reset_all(gui)
-    _apply_defaults(gui, game.translate_string("st_at_reset_all_done"))
+    reset_config(gui, game.translate_string("st_at_reset_all_done"))
 end
 
 --- Render a check as a permanent ON, greyed, non-interactive toggle (the always-on danger fixes).

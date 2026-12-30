@@ -145,7 +145,7 @@ end
 local function _build_row(npc, st)
     local id = npc:id()
     local maneuver = at_maneuvers.get_maneuver(id)
-    local enemy = npc:best_enemy()
+    local enemy = xcombat.get_best_enemy(npc)
     local systems, driver = _format_systems(id, maneuver)
     local op = xcombat.get_operator(npc)
     if op == OP_COMBAT then op = xcombat.get_combat_action(npc) or op end

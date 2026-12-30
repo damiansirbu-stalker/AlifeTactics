@@ -1,4 +1,4 @@
---- at_behaviors: the Push and Pull (Combat > Behaviors) - engine bumps on vanilla-driven NPCs, scanned per record; no windows, no events
+--- at_behaviors: the Push and Pull (Combat > Behaviors) - engine bumps on vanilla-driven NPCs, scanned per record, each held a window; no events
 
 local AC_ID, IsStalker = AC_ID, IsStalker
 
@@ -55,12 +55,14 @@ local function _compute_actor_dist(npc)
     return (npc and actor) and npc:position():distance_to(actor:position()) or -1
 end
 
--- The best-enemy fact resolved to a live object, actor included; nil when none or he is gone.
+-- The best-enemy fact resolved to a live object, actor included; nil when none, he is gone, or he is wounded (the vanilla finisher's).
 local function _get_target(state)
     local id = state.best_enemy_id
     if not id then return nil end
-    if id == AC_ID then return _get_actor() end
-    return xcombat.resolve_enemy(id)
+    local target
+    if id == AC_ID then target = _get_actor() else target = xcombat.resolve_enemy(id) end
+    if target and xcreature.is_wounded(target, id) then return nil end
+    return target
 end
 
 local function _get_bucket(state)
@@ -161,7 +163,7 @@ end
 
 -- The pure tests first, then a held no (no engine read), then the participant filter.
 local function _can_open_push(npc, state, tg)
-    return state.best_enemy_id ~= nil and at_core.is_in_gate(state) and tg >= (state.push_until or 0)
+    return cfg.push_enabled and state.best_enemy_id ~= nil and at_core.is_in_gate(state) and tg >= (state.push_until or 0)
         and at_faction.get_decision(state.id, "push", tg) ~= false and at_faction.is_participant(npc)
 end
 
@@ -288,7 +290,7 @@ function update_npc(npc, state, now)
     _update_pull_npc(npc, state, now)
 end
 
---- Restore every push and pull write on one NPC (death, despawn, unregister, seize paths).
+--- Restore every push and pull write on one NPC (death, going offline, unregister, seize paths).
 function clear_npc(npc, state, why, now)
     _clear_push_npc(npc, state, why, now)
     _clear_pull_npc(npc, state, why, now)

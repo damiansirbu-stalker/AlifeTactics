@@ -23,7 +23,7 @@ karlik      = karlik
 tushkano    = tushkano
 
 [moves] ; per-move species envelope: a species either has a move or not (anatomy; engine components, flee = the shared-attack-tree species the proposal reaches)
-; Every leaping species except the bloodsucker and psysucker can take each of the six shared leaps; the [personality_*] roll, once per individual, decides which it carries.
+; Every leaping species except the bloodsucker and psysucker can take each of the six shared leaps; its answer per move, drawn in the fight and held [decision] ttl_ms, decides which it takes.
 high_leap      = chimera, lurker, cat, dog, snork, pseudodog, psy_dog
 punishing_leap = chimera, lurker, cat, dog, snork, pseudodog, psy_dog
 hunting_leap   = chimera, lurker, cat, dog, snork, pseudodog, psy_dog
@@ -50,14 +50,14 @@ feral_leap     = 20000
 catching_leap  = 20000
 cutoff_leap    = 20000
 closing_leap   = 20000
-claw           = 10000  ; stamped on every claw roll, fired or not; 10 s like the backstrike, two Jupiter chimeras clawed 8 times in 80 s at 2 s
-backstrike     = 10000  ; between two arms of the rear strike: armed, the engine strikes every 0.5-1 s on its own (control_melee_jump.cpp:7-8), the Jupiter chimera blender
+claw           = 10000  ; stamped on every claw roll, fired or not; 10 s like the backstrike
+backstrike     = 10000  ; between two arms of the rear strike: armed, the engine strikes every 0.5-1 s on its own (control_melee_jump.cpp:7-8)
 flee           = 120000 ; a routed mutant does not re-rout as soon as its committed window closes
 cloak          = 5000   ; re-cloak gap, so it cannot flicker-spam
 gravity_attack = 8000   ; a little over one throw-and-release cycle; the engine's own throws stamp it too, so ours never chains onto one
 
 [caps] ; the after-hit hold: when our offensive move (leaps, claw, backstrike, gravity) lands on the player, no mutant starts one on him for this long; the creature's own attacks, flee, cloak and moves against NPCs pass free
-after_hit_ms = 5000 ; no second hit from the same mutant inside this, which kills in 3-5 s from two chimeras
+after_hit_ms = 5000 ; no second hit from the same mutant inside this
 
 [intelligence]
 cap = 0.75
@@ -78,7 +78,7 @@ min_m           = 3    ; no leap but a perch leap inside this: a leap under 2.7 
 stuck_margin_ms = 1000 ; a jump still holding the body past its flight time plus this is logged as stuck, the freeze check
 
 [lead] ; the Catching and Cutoff leap lead over the enemy's current velocity: Intelligence scales it, capped at a full intercept; it counts the flight only, so a Catching leap lands short of a fast runner by its crouch
-floor_mult    = 0.5  ; the lead gain at zero Intelligence, as a fraction of a full intercept (CANDIDATE, field-tune)
+floor_mult    = 0.5  ; the lead gain at zero Intelligence, as a fraction of a full intercept
 max_m         = 1.0  ; the lead offset cap: with no steering a leap hits only within about 1m of its aim point
 navmesh_gap_m = 2.5  ; a lead point farther than this above its floor counts as off the navmesh and falls back to the unled point
 
@@ -87,12 +87,12 @@ move_min_m = 0.5 ; moving: the enemy covered more than this since the last beat,
 ; Personality alone tells the four moving-enemy leaps apart.
 
 [closing_leap] ; the bloodsucker gap-closer
-aim_max_m  = 15  ; the aim case ends here, the chimera's own jump reach (m_chimera.ltx:137); was the 9-10 m draw radius, too tight in the field; a perch fires at any distance
+aim_max_m  = 15  ; the aim case ends here, the chimera's own jump reach (m_chimera.ltx:137); a perch fires at any distance
 aim_min_m  = 4.5 ; the aim case starts outside the bloodsucker's own charge band (Run_Attack_Dist 3.5-4.5, m_bloodsucker.ltx:146)
 
 [survival] ; the flee trigger: health below this fraction while far enough to disengage and not nose-on to the enemy
 health_frac   = 0.40 ; a hurt mutant under 0.30 dies before it can turn
-min_dist_m    = 10 ; the actor must be at least this far to flee - inside bite range the mutant stays in the fight
+min_dist_m    = 10 ; its enemy must be at least this far to flee - inside bite range the mutant stays in the fight
 face_cone_deg = 60 ; skip the flee while the enemy sits within this cone of the mutant's nose - no 180 turn-and-die, a tangent or already-turned mutant flees
 hold_min      = 45000
 hold_max      = 75000
@@ -122,7 +122,7 @@ hit_ms      = 3000  ; a hit within this window counts as "recently hit" - shoot 
 window_ms   = 2500  ; hold the forced invisibility this long, then release to the engine's natural flicker
 
 [jump_delay] ; per-species jump rest in ms, written over the install's jump_delay at adoption: after any jump, ours too, the creature's own next jump waits this long
-chimera = 3000 ; vanilla ships the chimera class 0 (m_chimera.ltx:131), so it re-jumped the instant it landed: a hit 1 s after our Cutoff; 3000 is the dog and pseudodog value
+chimera = 3000 ; vanilla ships the chimera class 0 (m_chimera.ltx:131), so it re-jumps the instant it lands; 3000 is the dog and pseudodog value
 lurker  = 3000
 
 [backstrike] ; per-species motion pair for the rear spin-strike; motions must carry attack_params rows
@@ -142,9 +142,9 @@ controller = stand_attack_0, stand_attack_1
 ; Run_Attack_Dist): those desync from the tuned path and froze the boar charge.
 ability_pct     = 0.20
 
-; --- Personality: the per-species chance (0..1) that an individual CARRIES a move, rolled ONCE when its record is created (the repertoire,
-; the at_faction Personality twin, section = personality_<move>, key = species, default covers a species listed in [moves] without a row).
-; A 0.8 move sits in 8 of 10 individuals, who then take every opening the Intelligence roll passes; the other 2 never try it. 1 always, 0 never.
+; --- Personality: the per-species chance (0..1) for a move, the second factor of a mutant's answer, Intelligence x Personality (flee on 1 - Intelligence),
+; drawn at the move's first ask in a fight and held [decision] ttl_ms (the at_faction Personality twin, section = personality_<move>, key = species,
+; default covers a species listed in [moves] without a row). A 0.8 move is taken on 8 of 10 draws at full Intelligence. 1 always, 0 never.
 ; Each leap carries its OWN section and they share nothing; the situation (elevation / aiming / motion) decides which leap is eligible on a beat.
 ; The tables are preferences, never certainties: a species favours one or two leaps at 0.7-0.8 and dislikes others at 0.3-0.4.
 ; THE LETHALITY LADDER: every table change is checked against it. Score = sum of chance x weight, the weights from the leaps' hit rates:

@@ -178,7 +178,7 @@ end
 local function _read_pose(npc, id, tg)
     local st = db.storage[id]
     local sm = st and st.state_mgr
-    local be = npc:best_enemy()
+    local be = xcombat.get_best_enemy(npc)
     return {
         state = sm and tostring(sm.target_state) or "-",
         sct   = st and tostring(st.script_combat_type) or "-",
@@ -453,7 +453,7 @@ end
 local function _check_natural(npc, id, tg, pos, mt)
     local nat = _get_nat(id)
     local name = npc:name() or "?"
-    local be = npc:best_enemy()
+    local be = xcombat.get_best_enemy(npc)
     local drv = _get_driver(id)
     local st = db.storage[id]
     local state = st and st.state_mgr and st.state_mgr.target_state or nil
@@ -859,7 +859,7 @@ local function _collect_angle(bullet, shooter, row)
 end
 
 local function _collect_wrongway(bullet, shooter, ctx)
-    local enemy = shooter:best_enemy()
+    local enemy = xcombat.get_best_enemy(shooter)
     local dir = bullet.direction
     if not (enemy and dir) then return end
     local ep, sp = enemy:position(), shooter:position()
