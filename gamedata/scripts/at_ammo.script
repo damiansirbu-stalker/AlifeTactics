@@ -33,7 +33,6 @@ local _npc_ids = {}
 local _ammo_class_cache = {}
 local _rpm_cache = {}
 local _enabled = true
-local _unlimited_cvar = nil
 local _inert_logged = false
 local _monitor_active = false
 
@@ -53,14 +52,6 @@ local function _load_tunables()
     RPM_REF           = read("rpm_ref",           600)
     RANK_WEIGHT_FLOOR = read("rank_weight_floor", 0.1)
     PEACE_DEBOUNCE_MS = read("peace_debounce_ms", 15000)
-end
-
-local function _is_unlimited_ammo()
-    if _unlimited_cvar == nil then
-        _unlimited_cvar = get_console():get_string("g_ai_unlimited_ammo") ~= nil
-    end
-    if not _unlimited_cvar then return true end
-    return get_console():get_integer("g_ai_unlimited_ammo") ~= 0
 end
 
 local function _get_ammo_class(wpn_sec)
@@ -196,7 +187,7 @@ end
 --- Run one tick of the ammo state machine on `npc`. Public so test helpers drive it.
 function update_npc(npc, now)
     if not _enabled then return end
-    if not _is_unlimited_ammo() then
+    if not xcombat.is_unlimited_ammo() then
         if not _inert_logged then
             _inert_logged = true
             at_debug.info("[AP] inert: g_ai_unlimited_ammo is 0, the engine consumes real rounds (box decay would double-consume)")

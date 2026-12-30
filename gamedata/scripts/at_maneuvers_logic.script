@@ -1,8 +1,9 @@
 --- at_maneuvers_logic: the maneuver strategies - the catalog's seven maneuver objects and the helpers only they call, run by the shell in at_maneuvers
 
 local pairs, AC_ID = pairs, AC_ID
-local math_sqrt, math_min, vector, string_format = math.sqrt, math.min, vector, string.format
+local math_sqrt, math_min, math_floor, vector, string_format = math.sqrt, math.min, math.floor, vector, string.format
 
+local cfg = at_mcm.cfg
 local show = at_debug.show
 
 local LTX_PATH    = "alifetactics\\at_maneuvers_config.ltx"
@@ -16,10 +17,13 @@ local OUTRANGE_REFUSED = { [RANGE_TOO_CLOSE] = true, [RANGE_OUTRANGED] = true }
 local UPDATE_PERIOD_MS, HURT_FRAC, UNDER_FIRE_MS, RELOAD_STALE_MS, RELOAD_COVER_CONE_DEG
 local KITE_ARC_DEG, KITE_SPREAD_DEG, KITE_CLEAR_M, REACH_STRAIGHT_FRAC, REACH_PATH_FRAC
 local FLEE_MIN_DIST_M, FLEE_BASE_MIN_DIST_M, FLEE_BASE_MIN_DIST_SQR
-local RETREAT_COVER_NEAR_M, RETREAT_COVER_FAR_M, RETREAT_COVER_MAX_M, RETREAT_LANE_M, RELOAD_COVER_NEAR_M, RELOAD_COVER_FAR_M
+local RETREAT_COVER_NEAR_M, RETREAT_COVER_FAR_M, RETREAT_COVER_MAX_M, RETREAT_LANE_M, NEAR_EMPTY_ROUNDS, NEAR_EMPTY_MIN_MAG
 local COUNTERFLANK_ACTOR_DIST_SQR, PICKOFF_TARGETED_DEG, COUNTERFLANK_TURNED_DEG
+local TRIGGER_RELOADING, TRIGGER_NEAR_EMPTY, END_ARRIVED_LOADED = "reloading", "near_empty", "arrived_loaded"
+-- The body rule's two bodies, built at load: aimed at, he faces the man and fires walking; not aimed at, he runs facing his path, weapon up.
+local BODY_FACE, BODY_PATH
 
--- The movement table keys of each pace facing the enemy, backward and sideways, since the legs may turn either way; built at load.
+-- The movement keys of each pace by facing: the backward and sideways keys facing the enemy, since the legs may turn; the forward key facing his path.
 local _pace_keys = {}
 
 local function _is_under_fire(npc, enemy, state, tg)
@@ -50,9 +54,9 @@ local function _get_threats(npc, state, facts)
     return list
 end
 
--- His speed for a pace facing the enemy: the least of its backward and sideways keys his table has; nil when it has none.
-local function _get_pace_speed(npc, movement)
-    local keys = _pace_keys[movement]
+-- His speed for a pace and a facing: the least of its keys his table has; nil when it has none.
+local function _get_pace_speed(npc, movement, facing)
+    local keys = _pace_keys[facing] and _pace_keys[facing][movement]
     if not keys then return nil end
     local least
     for i = 1, #keys do
@@ -62,10 +66,12 @@ local function _get_pace_speed(npc, movement)
     return least
 end
 
--- His reach in metres for a maneuver: the table speed of its pace x its time budget (reach_ms, else its cap) x the share kept for the route.
+-- His reach in metres: the speed of the pace he moves at (the body rule's, else the entry's) x the time budget (reach_ms, else the cap) x the route share.
 -- The share is REACH_STRAIGHT_FRAC for a lane checked straight by a ray and REACH_PATH_FRAC for an X-Ray path to a cover; nil without a speed.
-local function _get_reach_m(npc, maneuver, frac)
-    local speed = _get_pace_speed(npc, maneuver.movement)
+local function _get_reach_m(npc, facts, frac)
+    local maneuver = facts.maneuver
+    local body = facts.body or maneuver
+    local speed = _get_pace_speed(npc, body.movement, body.facing)
     if not speed then return nil end
     return speed * (maneuver.reach_ms or maneuver.timeout) / 1000 * frac
 end
@@ -107,7 +113,7 @@ end
 -- A clear lane back from the threat threat that ends past the maneuver's line, goal_m less the kite_clear_m margin, aimed at goal_m; or nil.
 -- Refused when even xlibs' halfway aim, goal_m less half the margin, lies past his straight reach, since a lane cut short leaves the trigger standing.
 local function _find_back_lane(npc, state, facts, goal_m, maneuver_name, refused)
-    local reach = _get_reach_m(npc, facts.maneuver, REACH_STRAIGHT_FRAC)
+    local reach = _get_reach_m(npc, facts, REACH_STRAIGHT_FRAC)
     facts.reach_m = reach
     if not reach or goal_m - KITE_CLEAR_M / 2 - facts.threat_dist > reach then
         _trace_back_lane(state, facts, maneuver_name, goal_m, nil, reach and "far" or "no_speed")
@@ -240,55 +246,106 @@ counterflank = {
     end,
 }
 
--- One line per reload cover destination check; cover and reach_m read "-" and -1 until the search reaches them.
-local function _trace_reload_cover(state, facts, result, vid)
-    if not at_debug.is_on() then return end
-    _trace_destination(facts, "[CMB] destination maneuver=reload_cover id=%s name=%s result=%s cover=%s reach_m=%.1f",
-        show(state.id), show(state.name), result, vid and show(vid) or "-", facts.reach_m or -1)
+-- "Aims at him": the man holds a gun, not only a knife, and faces him inside the aimed-at cone with a clear line; Pickoff and the body rule share it.
+local function _is_aimed_at(threat, npc)
+    return xcombat.get_weapon_kind(threat, true) ~= "w_melee" and xcombat.is_enemy_watching(threat, npc, PICKOFF_TARGETED_DEG)
 end
 
--- Reload cover's trigger: a fresh reload edge; it ends with the reload. The search then needs a threat with him in its sight cone and a cover away from it.
+-- The closest threat aiming at him, read once per pick; false when nobody aims.
+local function _find_aimer(npc, state, facts)
+    if facts.aimer == nil then
+        local aimer, dist = _find_closest_threat(npc, state, facts, function(member) return _is_aimed_at(member, npc) end)
+        facts.aimer, facts.aimer_dist = aimer or false, dist
+    end
+    return facts.aimer, facts.aimer_dist
+end
+
+-- The body rule, read once at the pick by the maneuvers that take it: aimed at, he faces the aimer and fires walking; else he runs facing his path, weapon up.
+local function _read_body(npc, state, facts)
+    local aimer, dist = _find_aimer(npc, state, facts)
+    facts.body = aimer and BODY_FACE or BODY_PATH
+    return aimer, dist
+end
+
+-- The cover search of Reload cover, Change cover, both flanks and Assault: a good cover, else any, around search_pos inside his reach.
+-- It is never nearer the threat than his distance or the threat's optimal range, the smaller; it returns the vertex and the result, or nil and why.
+local function _find_maneuver_cover(npc, state, facts, search_pos)
+    local reach = _get_reach_m(npc, facts, REACH_PATH_FRAC)
+    facts.reach_m = reach
+    if not reach then return nil, "no_speed" end
+    local tp = facts.threat_pos
+    local optimal = xcombat.get_weapon_range(xcombat.get_weapon_kind(facts.threat)).optimal
+    facts.enemy_optimal_m = optimal
+    local opts = { radius = reach, give_ground = math_min(facts.threat_dist, optimal), search_pos = search_pos, owner_id = state.id,
+        max_dist = math_sqrt(xmath.get_flat_dist(tp, search_pos or facts.npc_pos)) + reach }
+    local vid, result = xcombat.find_good_cover(npc, tp, opts), "good"
+    if not vid then vid, result = xcombat.find_any_cover(npc, tp, opts), "any" end
+    if not vid then return nil, "no_cover" end
+    if not _try_claim_cover(state, vid) then return nil, "claim_lost" end
+    return vid, result
+end
+
+-- Order the reload of the weapon in his hands while he is not reloading, his rounds are at or under the line and he has spare rounds; on every update.
+-- It writes state.reload_orders, the orders sent in the open maneuver, which _stop_maneuver clears.
+local function _try_reload_order(npc, state, line)
+    if xcombat.is_reloading(npc) then return false end
+    local rounds = xcombat.get_ammo_in_magazine(npc)
+    if not rounds or rounds > line then return false end
+    if not (xcombat.has_spare_ammo(npc) and xcombat.start_reload(npc)) then return false end
+    state.reload_orders = (state.reload_orders or 0) + 1
+    return true
+end
+
+-- One line per reload cover destination check; a field reads "-" or -1 until the search reaches it.
+local function _trace_reload_cover(state, facts, result, vid)
+    if not at_debug.is_on() then return end
+    local vp = vid and level.vertex_position(vid)
+    _trace_destination(facts, "[CMB] destination maneuver=reload_cover id=%s name=%s result=%s cover=%s body=%s dist=%.1f dest_enemy_m=%.1f enemy_optimal_m=%.1f reach_m=%.1f rounds=%s mag=%s",
+        show(state.id), show(state.name), result, vid and show(vid) or "-", facts.body and facts.body.name or "-", facts.threat_dist or -1,
+        vp and math_sqrt(xmath.get_flat_dist(vp, facts.threat_pos)) or -1, facts.enemy_optimal_m or -1, facts.reach_m or -1, show(facts.rounds), show(facts.mag))
+end
+
+-- Reload cover's trigger: a fresh reload edge, or a magazine of 20 or more down to 7 rounds; it ends at the cover with the magazine full.
 reload_cover = {
-    evaluate = function(_npc, _enemy, state, tg, _memo)
-        if not state.reloading then return nil end
-        if (tg - (state.reload_at or 0)) > RELOAD_STALE_MS then return nil end
-        return "reloading"
+    evaluate = function(npc, _enemy, state, tg, facts)
+        if state.reloading and (tg - (state.reload_at or 0)) <= RELOAD_STALE_MS then return TRIGGER_RELOADING end
+        local mag = xcombat.get_ammo_mag_size(npc)
+        if not mag or mag < NEAR_EMPTY_MIN_MAG then return nil end
+        local rounds = xcombat.get_ammo_in_magazine(npc)
+        if not rounds or rounds > NEAR_EMPTY_ROUNDS then return nil end
+        facts.rounds, facts.mag = rounds, mag
+        return TRIGGER_NEAR_EMPTY
     end,
 
     find_destination = function(npc, _enemy, state, _tg, facts)
-        if not xcombat.is_reloading(npc) then
-            _trace_reload_cover(state, facts, "not_reloading", nil)
+        if facts.rounds and not xcombat.has_spare_ammo(npc) then
+            _trace_reload_cover(state, facts, "no_ammo", nil)
             return nil
         end
-        local watcher, watcher_dist = _find_closest_threat(npc, state, facts, function(member, _dist)
-            return xcombat.is_in_sight(member, npc, RELOAD_COVER_CONE_DEG)
-        end)
+        local watcher, dist = _read_body(npc, state, facts)
+        if not watcher then
+            watcher, dist = _find_closest_threat(npc, state, facts, function(member) return xcombat.is_in_sight(member, npc, RELOAD_COVER_CONE_DEG) end)
+        end
         if not watcher then
             _trace_reload_cover(state, facts, "unwatched", nil)
             return nil
         end
-        _set_threat(facts, watcher, watcher_dist)
-        local reach = _get_reach_m(npc, facts.maneuver, REACH_PATH_FRAC)
-        facts.reach_m = reach
-        local vid = xcombat.find_any_cover(npc, facts.threat_pos, {
-            radius = _compute_radius(RELOAD_COVER_NEAR_M, reach), radius_far = _compute_radius(RELOAD_COVER_FAR_M, reach),
-            give_ground = facts.threat_dist, owner_id = state.id,
-        })
-        if not vid then
-            _trace_reload_cover(state, facts, "no_cover", nil)
-            return nil
-        end
-        if not _try_claim_cover(state, vid) then
-            _trace_reload_cover(state, facts, "claim_lost", vid)
-            return nil
-        end
-        _trace_reload_cover(state, facts, "taken", vid)
+        _set_threat(facts, watcher, dist)
+        local vid, result = _find_maneuver_cover(npc, state, facts, nil)
+        _trace_reload_cover(state, facts, result, vid)
         return vid
     end,
 
-    check_end = function(_npc, _enemy, state, _tg)
-        if state.reloading then return nil end
-        return "reload_done"
+    execute = function(npc, enemy, state, _tg)
+        if state.trigger == TRIGGER_NEAR_EMPTY then _try_reload_order(npc, state, NEAR_EMPTY_ROUNDS) end
+        return at_maneuvers.execute_state(npc, enemy, state)
+    end,
+
+    check_end = function(npc, _enemy, _state, _tg)
+        if xcombat.is_reloading(npc) or not xcombat.is_arrived(npc) then return nil end
+        local mag, rounds = xcombat.get_ammo_mag_size(npc), xcombat.get_ammo_in_magazine(npc)
+        if mag and rounds and rounds < mag then return nil end
+        return END_ARRIVED_LOADED
     end,
 }
 
@@ -383,7 +440,7 @@ retreat = {
     find_destination = function(npc, _enemy, state, _tg, facts)
         local ep = facts.threat_pos or facts.enemy_pos
         local away_dist = facts.threat_dist or state.dist
-        local path_reach = _get_reach_m(npc, facts.maneuver, REACH_PATH_FRAC)
+        local path_reach = _get_reach_m(npc, facts, REACH_PATH_FRAC)
         facts.reach_m = path_reach
         local vid = xcombat.find_good_cover(npc, ep, {
             radius = _compute_radius(RETREAT_COVER_NEAR_M, path_reach), radius_far = _compute_radius(RETREAT_COVER_FAR_M, path_reach),
@@ -392,7 +449,7 @@ retreat = {
         if not vid and away_dist > 0 then
             local np = facts.npc_pos
             local away_dir = vector():set((np.x - ep.x) / away_dist, 0, (np.z - ep.z) / away_dist)
-            local lane_m = _compute_radius(RETREAT_LANE_M, _get_reach_m(npc, facts.maneuver, REACH_STRAIGHT_FRAC))
+            local lane_m = _compute_radius(RETREAT_LANE_M, _get_reach_m(npc, facts, REACH_STRAIGHT_FRAC))
             vid = xcombat.find_free_lane(npc, away_dir, lane_m, KITE_ARC_DEG, KITE_SPREAD_DEG)
         end
         if not vid then
@@ -442,14 +499,14 @@ outrange = {
 
     find_destination = function(npc, _enemy, state, _tg, facts)
         local closing = facts.closing_mps
-        local speed = _get_pace_speed(npc, facts.maneuver.movement)
+        local speed = _get_pace_speed(npc, facts.maneuver.movement, facts.maneuver.facing)
         if not speed or (closing and closing >= speed) then
             if at_debug.is_on() then _trace_destination(facts, "[CMB] destination maneuver=outrange id=%s name=%s dist=%.1f closing=%s result=%s",
                 show(state.id), show(state.name), state.dist, show(closing), speed and "closing" or "no_speed") end
             return nil
         end
         local goal_m = xcombat.get_weapon_range(facts.enemy_kind).effective + KITE_CLEAR_M
-        facts.reach_m = _get_reach_m(npc, facts.maneuver, REACH_PATH_FRAC)
+        facts.reach_m = _get_reach_m(npc, facts, REACH_PATH_FRAC)
         local vid = xcombat.find_good_cover(npc, facts.threat_pos, {
             radius = facts.reach_m, give_ground = goal_m, max_dist = xcombat.get_weapon_range(facts.kind).effective, owner_id = state.id,
         })
@@ -500,15 +557,23 @@ local function _load_config()
     REACH_STRAIGHT_FRAC = read_float("reach_straight_frac", 0.9)
     REACH_PATH_FRAC     = read_float("reach_path_frac",     0.7)
     _pace_keys = {
-        [xcombat.WALK] = { "danger_stand_walk_backward", "danger_stand_walk_left", "danger_stand_walk_right" },
-        [xcombat.RUN]  = { "danger_stand_run_backward",  "danger_stand_run_left",  "danger_stand_run_right"  },
+        [xcombat.FACE_ENEMY] = {
+            [xcombat.WALK] = { "danger_stand_walk_backward", "danger_stand_walk_left", "danger_stand_walk_right" },
+            [xcombat.RUN]  = { "danger_stand_run_backward",  "danger_stand_run_left",  "danger_stand_run_right"  },
+        },
+        [xcombat.FACE_PATH] = {
+            [xcombat.WALK] = { "danger_stand_walk_forward" },
+            [xcombat.RUN]  = { "danger_stand_run_forward" },
+        },
     }
+    BODY_FACE = { name = "face",    fire = xcombat.FIRE,  posture = xcombat.STAND, movement = xcombat.WALK, facing = xcombat.FACE_ENEMY }
+    BODY_PATH = { name = "path_up", fire = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN,  facing = xcombat.FACE_PATH }
     RETREAT_COVER_NEAR_M = read_float("retreat_cover_near_m", 10)
     RETREAT_COVER_FAR_M  = read_float("retreat_cover_far_m",  30)
     RETREAT_COVER_MAX_M  = read_float("retreat_cover_max_m",  200)
     RETREAT_LANE_M       = read_float("retreat_lane_m",       8)
-    RELOAD_COVER_NEAR_M  = read_float("reload_cover_near_m",  5)
-    RELOAD_COVER_FAR_M   = read_float("reload_cover_far_m",   10)
+    NEAR_EMPTY_ROUNDS    = read_int("near_empty_rounds",     7)
+    NEAR_EMPTY_MIN_MAG   = read_int("near_empty_min_mag",    20)
     FLEE_MIN_DIST_M      = read_int("flee_min_dist_m",      5)
     FLEE_BASE_MIN_DIST_M = read_int("flee_base_min_dist_m", 100)
     FLEE_BASE_MIN_DIST_SQR = FLEE_BASE_MIN_DIST_M * FLEE_BASE_MIN_DIST_M
@@ -524,6 +589,7 @@ end
 function clear_facts(facts)
     facts.faction, facts.kind, facts.enemy_kind, facts.hurt, facts.unarmed = nil, nil, nil, nil, nil
     facts.actor_pos, facts.actor_enemy, facts.threats, facts.destination_lines = nil, nil, nil, nil
+    facts.aimer, facts.aimer_dist, facts.rounds, facts.mag, facts.enemy_optimal_m = nil, nil, nil, nil, nil
 end
 
 --- The first name in the maneuver's unfit list that holds for him, or nil: the self check of the selection, before his answer is drawn.
@@ -535,6 +601,28 @@ function find_unfit(maneuver, npc, facts)
         if _unfit_reads[name](npc, facts) then return name end
     end
     return nil
+end
+
+--- Tactical reload, a rule in every running maneuver's update: while he does not see his enemy he tops up a magazine at or under X-Ray's reload line.
+--- Skipped by a maneuver that holds in place or puts the weapon away; state.reload_pending marks the reload ordered, for its one trace line.
+function try_tactical_reload(npc, enemy, state)
+    local maneuver = state.maneuver
+    local body = state.body or maneuver
+    if not cfg.maneuver_tactical_reload or maneuver.is_stationary or body.fire == xcombat.STOW then return false end
+    if enemy and xcombat.can_see(npc, enemy) then return false end
+    local mag = xcombat.get_ammo_mag_size(npc)
+    if not mag then return false end
+    local line = math_floor(mag * xcombat.get_reload_threshold())
+    if not _try_reload_order(npc, state, line) then
+        state.reload_pending = nil
+        return false
+    end
+    if not state.reload_pending and at_debug.is_on() then
+        at_debug.debug("[CMB] tactical_reload id=%s maneuver=%s rounds=%s mag=%s line=%d moving=%s", show(state.id), show(maneuver.name),
+            show(xcombat.get_ammo_in_magazine(npc)), show(mag), line, at_debug.format_flag(not xcombat.is_arrived(npc)))
+    end
+    state.reload_pending = true
+    return true
 end
 
 --- Write the destination checks' lines the walk kept, after its timer stopped.

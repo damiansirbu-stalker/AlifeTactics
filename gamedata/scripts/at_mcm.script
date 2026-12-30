@@ -55,6 +55,7 @@ local defaults = {
     maneuver_retreat = true,
     maneuver_flee    = true,
     maneuver_pickoff = true,
+    maneuver_tactical_reload = true,
     conduct_posture  = true,
     conduct_spacing  = true,
     conduct_cover_run = true,
@@ -235,6 +236,7 @@ local _key_to_tab = {
     maneuver_retreat = "combat/maneuvers",
     maneuver_flee    = "combat/maneuvers",
     maneuver_pickoff = "combat/maneuvers",
+    maneuver_tactical_reload = "combat/maneuvers",
     conduct_posture  = "combat/conduct",
     conduct_spacing  = "combat/conduct",
     conduct_cover_run = "combat/conduct",
@@ -492,6 +494,7 @@ function on_mcm_load()
                             { id = "maneuver_kite",    type = "check", val = 1, def = true, hint = "at_combat_maneuver_kite" },
                             { id = "maneuver_outrange", type = "check", val = 1, def = true, hint = "at_combat_maneuver_outrange" },
                             { id = "maneuver_pickoff", type = "check", val = 1, def = true, hint = "at_combat_maneuver_pickoff" },
+                            { id = "maneuver_tactical_reload", type = "check", val = 1, def = true, hint = "at_combat_maneuver_tactical_reload" },
                         },
                     },
                     {

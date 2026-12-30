@@ -22,6 +22,8 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - Trigger: the name a maneuver's premise returns for the opening it found, the `trigger=` field of `[CMB] begin`.
 - Threat: the man a maneuver answers, one of the men who threaten him, set by its premise; at the takeover he becomes the stalker's enemy (`state.enemy_id`).
 - Facts: what one decision reads once and its checks share, `state.facts` for a stalker and `rec.facts` for a mutant, cleared at each decision.
+- Body rule: how a named maneuver moves him, read once at its pick and kept to its end (`state.body`). Aimed at by a gun, he faces that man, walks and fires;
+  aimed at by nobody, he runs facing his path, weapon up. Aimed at is `_is_aimed_at`: a gun in the man's hands, not a knife, and he in its cone with a clear line.
 - Answer: an individual's yes or no for one move, drawn on Intelligence x Personality at the move's first ask and held for its window, `[decision] ttl_ms`: 15 s for a stalker, 10 s for a mutant.
 - Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee). A step that ends on arrival or the cap with its trigger still holding renews in place, with no hand-back between steps. Distinct from Anomaly's danger inertion.
 - Intelligence: `(base + per-rank x rank) / 100`, capped, the first factor of every answer.
@@ -176,6 +178,7 @@ actor_dist_sqr                  the loop                  squared distance to th
 best_enemy_id, best_enemy_at    the loop                  the engine's selection, refreshed every 600ms
 best_enemy_since                the loop                  when that selection last changed
 is_taken_over, maneuver, dest, enemy_id  at_maneuvers     the takeover flag, open maneuver, destination, committed enemy
+body                            at_maneuvers (takeover)   the body rule's read for the open maneuver, nil for an entry with its own body
 rate_starts                     at_maneuvers (start)      per-maneuver starts inside rate_limit_sec, an xttltable counter
 push_*, pull*                   at_behaviors              the open press and pull windows
 ```
@@ -330,7 +333,8 @@ check_end          every end check while open          a reason, or nil         
 - `evaluate` and `find_destination` take `(npc, enemy, state, tg, facts)`, and `execute` and `check_end` take `(npc, enemy, state, tg)`.
 - X-Ray's `evaluate` returns a boolean. Here it returns the trigger's name, which the trace and the stuck guard read.
 - `evaluate` reads tables, the facts and cheap engine state, and sets the threat it answers. A search or a ray belongs to `find_destination`, which may claim a cover.
-- The seven maneuvers share one `execute`, `_execute_state`, which applies the entry's fire, posture, movement and facing.
+- The maneuvers share one `execute`, `at_maneuvers.execute_state`, which applies the body the body rule read, else the entry's fire, posture, movement and facing.
+  Reload cover's own `execute` orders the reload first, then calls it.
 - An action's `initialize` and `finalize` belong to the graft: the start and the release are the machinery's, the same for every maneuver.
 Changes: destination, fire intent, posture, movement and facing, set once and re-applied on the update check.
 Stops: one open maneuver per stalker, bounded by the impose budget, ended on arrival, the cap or a broken premise, cleared on a wound, death and despawn.
@@ -352,7 +356,9 @@ end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the
 maneuver      need                                            destination                          fire; move     ends on
 counterflank  the player close, the committed target farther  holds, aims at the player            FIRE; STILL    X-Ray targets the player; once turned,
                                                                                                                   the player unseen or the old target seen
-reload_cover  a fresh reload; the search needs a watcher       any cover in reach, away from him    READY; RUN     arrival, reload done
+reload_cover  a fresh reload, or 7 rounds or fewer in a        good cover in reach, else any;       body rule      at the cover with a full
+              magazine of 20 or more; a man aiming at him     never nearer the watcher than his                   magazine, or the cap
+              or watching him                                 distance or the watcher's optimal
 flee          hurt, a threat in reach, the last man,          a far smart with no enemy squad,     STOW; RUN      arrival or the cap
               not under fire; on its 1 - Intelligence check   away from the threat
 retreat       hurt, his spot exposed to a threat in reach     the best cover behind him            FIRE; WALK     arrival or the cap
@@ -369,10 +375,16 @@ Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is one 
 
 Every moving maneuver searches only what he can reach, since a destination cut short leaves the need standing (`_get_reach_m`):
 - Reach is the pace's speed, times the time budget, times the share kept for the route.
-- The pace's speed is the least of its backward and sideways keys facing the enemy, since the legs turn to match the path (`_get_pace_speed`, `xcombat.get_move_speed`).
+- The pace is the body rule's where the maneuver takes it, else the entry's.
+  Facing the enemy, its speed is the least of its backward and sideways keys, since the legs turn to match the path; facing the path, its forward key (`_get_pace_speed`, `xcombat.get_move_speed`).
 - The time budget is `reach_ms`, else the cap. Reload cover's budget is the reload, `reload_cover_reach_ms`.
 - The share is `reach_straight_frac` 0.9 for a lane checked straight by a ray, and `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend.
-- Retreat's and reload cover's radii and retreat's lane are held inside the reach (`_compute_radius`). Flee is outside the rule until its redesign.
+- Retreat's radii and lane are held inside the reach (`_compute_radius`), and the cover search's radius is the reach. Flee is outside the rule until its redesign.
+
+The cover search, `_find_maneuver_cover`, is one meaning of cover for the maneuvers that move to cover, Reload cover today:
+- `xcombat.find_good_cover`, else `xcombat.find_any_cover`, toward the threat, inside his reach; no cover, no start.
+- Any direction, but never nearer the threat than the smaller of his distance and the threat weapon's optimal range (`give_ground`).
+- `max_dist` is the threat's distance to the search centre plus the reach, since the finders otherwise cut covers past 30 m from the threat.
 
 The three range maneuvers read one label, `xcombat.compute_range_state(my_kind, his_kind, dist)`. The labels leave a margin against one enemy, so Outrange and Pickoff never hand a stalker back and forth.
 Maneuvers are choices: several may answer the same moment, the way a man in a real fight could solve it more than one way, and the shuffle, the roll and his faction's Personality pick (Kite and Full auto, back off or empty the magazine, are one such pair).
@@ -390,22 +402,25 @@ One maneuver end to end, `reload_cover`:
 ```
 xcombat.on_reload_start -> at_core._on_reload_start: state.reloading, state.reload_at
 core loop -> try_maneuver -> _run_selection -> _find_takeover_refusal -> _select_maneuver, his reload_cover answer yes
-  _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload
-  reload_cover.find_destination: xcombat.is_reloading -> the closest threat that sees him (xcombat.is_in_sight), set as the threat -> xcombat.find_any_cover away from him
-_try_take_over: an impose start -> apply_takeover_block -> state.is_taken_over true -> the graft's initialize -> _start_maneuver
-run_maneuver -> _update_maneuver: execute re-applies READY, STAND, RUN toward the cover
-run_maneuver -> _try_stop_maneuver: arrival, or reload_cover.check_end once xcombat.on_reload_stop clears state.reloading, or the cap
+  _filter_maneuvers keeps it -> reload_cover.evaluate: a fresh reload edge, else near_empty: 7 rounds or fewer in a magazine of 20 or more
+  reload_cover.find_destination: near_empty needs spare ammo (xcombat.has_spare_ammo) -> _read_body: the closest threat aiming at him, the body face,
+    else the body path_up and the closest threat that sees him (xcombat.is_in_sight) -> set as the threat -> _find_maneuver_cover
+_try_take_over: an impose start -> state.body from the facts -> apply_takeover_block -> state.is_taken_over true -> the graft's initialize -> _start_maneuver
+run_maneuver -> _update_maneuver: skipped while reloading; reload_cover.execute: near_empty orders xcombat.start_reload while the gate holds, then execute_state
+run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not reloading (xcombat.is_reloading), the magazine full; or the cap
   -> _on_release -> state.is_taken_over false, and vanilla resumes where he stands
 ```
 
 - Counterflank applies to a stalker fighting someone else. Every maneuver applies per faction through his answer.
-- Retreat clears "hurt and exposed" on arrival, and reload cover clears "reloading" when the reload ends.
+- Retreat clears "hurt and exposed" on arrival, and reload cover clears its trigger once he is at the cover with a full magazine.
+- The reload order is `_try_reload_order`: `xcombat.start_reload` while he is not reloading, his rounds are at or under the line and he carries spare rounds, on every update.
+  A single order starts no reload about one time in five, and the gate alone stops the repeats: a reloading stalker skips the update, and a full magazine is over the line.
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
 - The committed enemy is the threat the maneuver set. Update and end resolve it and do not read best_enemy again.
   Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`). A dead or despawned enemy ends the maneuver.
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
-- Each catalog entry names its facing, and `_execute_state` passes it to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
-  Every other entry faces its committed target, firing or not, so reload cover runs to cover with its front to the watcher.
+- Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
+  Every other entry faces its committed target, firing or not, and Reload cover takes the body rule.
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors.
   A stalker outside a maneuver passes through unchanged.

@@ -24,14 +24,18 @@
       - Fixed Flee. A fleeing stalker ran at his normal pace with his weapon in his hands.
         He now slings a rifle, shotgun or submachine gun onto his back and sprints. A pistol stays in his hand while he sprints.
       - Changed Flee to run to any location behind him that no enemy squad holds. He no longer needs a friendly base in reach to flee.
-      - Changed Reload Cover to run to cover facing the enemy. He used to keep whatever he had looked at last, often nothing.
+      - Changed how Reload Cover moves. With a man aiming at him he faces that man, walks to cover and fires back. With nobody aiming at him he runs to it facing his way, weapon up.
+        He used to keep whatever he had looked at last, often nothing.
+      - Changed Reload Cover to start also when a magazine of 20 rounds or more is down to 7. He orders the reload himself and runs to cover while it plays.
+      - Changed Reload Cover to end only once he is at the cover with a full magazine. It used to end at the cover with the reload still running, or halfway there once the reload was done.
       - Changed Pickoff to end once he loses sight of his enemy. A stalker kept aiming single shots at a spot for 8 seconds after the enemy had gone out of view.
       - Changed Counterflank to end as soon as the stalker targets the player, or once he has turned and cannot see the player or still sees his old enemy. It used to hold him for a fixed 3 seconds, staring at a wall when the player was behind one.
       - Changed the weapon minimums to sniper 15 m, rifle 8 m, SMG 5 m, pistol 4 m, shotgun 3 m. A sniper used to kite away from anyone within 20 m, and a shotgunner never did.
         A rifleman now kites under 8 m, was 5. A sniper 15 to 20 m from a pistol or SMG holder, who used to kite, now walks back by Outrange.
       - Changed Retreat and Reload Cover to look only for cover he can reach in time. Retreat searched up to 30 m and often ran out of its 8 seconds halfway, still in the open. Reload Cover now searches only as far as he gets while the reload lasts.
-        Every moving maneuver plans on his slowest speed facing the enemy, backward or sideways, since his legs turn to match his path.
-      - Changed Reload Cover to take only a cover at least as far from the man watching him as he stands. It could send him toward that man.
+        Every moving maneuver plans on his speed for the way he moves: the slowest of backward and sideways facing the enemy, since his legs turn to match his path, and forward facing his path.
+      - Changed Reload Cover to take the best cover in reach that hides him, else any that hides him standing or crouched, in any direction.
+        It never takes one nearer the man watching him than that man's best range, or than he stands when he is already closer. It could send him toward that man.
       - Fixed Pickoff taking aim at the threat another maneuver had looked at and turned down a moment before, and ending at once with nothing done.
       - Fixed a stalker who swapped weapons fighting by the old weapon's distances for up to 2 seconds. Kite, Outrange, Pickoff and the Push now read the weapon in his hands at once.
       - Fixed the stuck guard suspending Pickoff and Counterflank. Both stand in place by design, and the guard read that as a maneuver that achieved nothing.
