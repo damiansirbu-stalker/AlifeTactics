@@ -11,7 +11,7 @@ tier_step   = 0.02
 tier_cap    = 0.10
 
 ; Carried optics raise VISION_RANGE (detection distance), day and night complementary: binoculars extend range by day only (glass needs light), NVG by night only. Each is a multiplier
-; on the effective visible distance; the day/night split is read live at apply time, no tick.
+; on the effective visible distance; the day/night split is read at apply time, and a 60 s check re-applies it when day turns to night or back.
 binoc_range   = 1.50
 nvg_range     = 1.50
 night_start_h = 22

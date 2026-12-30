@@ -124,7 +124,7 @@ Mechanics        Healing           at_healing              the xr_eat_medkit pat
                  Jamming           at_jam                  the misfire functor
                  Ammo              at_ammo                 a 5s pass
                  Attachments       at_attachments          npc_on_item_take, a 3s pass
-                 Gear              at_gear                 resolver providers, the item callbacks
+                 Gear              at_gear                 resolver providers, the item callbacks, a 60s pass
 Effects          none              none                    planned
 Mutants          General           at_mutants              monster_on_update, the 600ms beat
                  one per species   at_mutants              the same beat
@@ -143,6 +143,7 @@ at_core._run_monitor every 200ms: re-arm -> _update_hold -> per stalker record: 
 at_mutants._on_mob_update per binder tick (100ms near to 625ms far): contact lane -> adopt -> beat, once per 600ms per mutant
 at_ammo._run_monitor every 5s: AP box decay
 at_attachments._run_monitor every 3s: pending stalkers -> xslice, one per frame -> mount
+at_gear._run_monitor every 60s: day or night flipped -> optic carriers -> xslice, one per frame -> apply_binds
 at_healing._run_monitor every 200ms: limp pose and its drop checks
 at_sound._run_pass every 500ms: accumulated step radius -> stamp hostiles inside it
 at_world_trace (with at_world_trace_mutants), at_hud: registered only while their Development toggle is on
@@ -718,9 +719,10 @@ on_game_start: register DAMAGE_DEALT, DAMAGE_RESIST, SHOT_DISPERSION, VISION_RAN
 first resolve per NPC: one inventory walk, the strongest strength per effect, cached
 npc_on_item_take, npc_on_item_drop -> re-resolve a cached record
 npc_on_net_spawn -> xcombat.set_health_restore_boost for the chemical strength
+_run_monitor (60s): day or night flipped -> re-apply the optic carriers' binds, one per frame (xslice)
 ```
 
-Detection is by section name, from the class lists in `at_gear_config.ltx`. Optics read day or night at the provider.
+Detection is by section name, from the class lists in `at_gear_config.ltx`. Optics read day or night at the provider, and the 60 s pass re-applies them to the carriers when the hour crosses from one to the other.
 
 ## Effects
 

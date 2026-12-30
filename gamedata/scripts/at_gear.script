@@ -1,10 +1,10 @@
---- at_gear: the functional-inventory source - walks what a stalker carries and registers effect providers
+--- at_gear: the functional-inventory source - walks what a stalker carries, registers effect providers, re-applies optic range at day and night
 
-local math_max, math_min, tostring = math.max, math.min, tostring
+local math_max, math_min, tostring, pairs = math.max, math.min, tostring, pairs
 local IsStalker, AC_ID, type = IsStalker, AC_ID, type
 local RegisterScriptCallback, ini_file, ini_sys = RegisterScriptCallback, ini_file, ini_sys
 local level = level
-local xinventory, xprofiler = xinventory, xprofiler
+local xinventory, xprofiler, xobject, xslice = xinventory, xprofiler, xobject, xslice
 local at_debug, at_effects_resolver, xcombat = at_debug, at_effects_resolver, xcombat
 local EFFECT = at_effects_resolver.EFFECT
 
@@ -12,6 +12,9 @@ local cfg = at_mcm.cfg
 
 local GEAR_LTX = "alifetactics\\at_gear_config.ltx"
 local GEAR_SECTION = "at_gear"
+local MONITOR_PERIOD_SEC = 60
+local EVENT_ID, MONITOR_ID = "at_gear", "monitor"
+local SLICE_QUEUE = "at_gear"
 
 local _ARTY_KINDS = { gravi = true, thermal = true, chemical = true, electro = true, special = true }
 
@@ -27,6 +30,7 @@ local _kind = {}
 local _tier = {}
 local _resolved = {}
 local _n039
+local _night
 
 local function _has_n039(npc)
     if _n039 == nil then _n039 = type(npc.set_health_restore_boost) == "function" end
@@ -188,6 +192,32 @@ local function _on_entity_unregister(se_obj)
     if se_obj then _resolved[se_obj.id] = nil end
 end
 
+-- One optic carrier per frame, re-applied while he is still online.
+local function _run_slice_item(id)
+    local npc = xobject.get_go(id)
+    if npc then at_effects_resolver.apply_binds(npc) end
+    return true
+end
+
+-- Every 60 s: a day or night flip re-applies each optic carrier's sight range, one per frame, since it is otherwise written only online or on a gear change.
+local function _run_monitor()
+    ResetTimeEvent(EVENT_ID, MONITOR_ID, MONITOR_PERIOD_SEC)
+    if not cfg.gear_enabled or xslice.is_active(SLICE_QUEUE) then return end
+    local night = _is_night()
+    if night == _night then return end
+    _night = night
+    local timer = xprofiler.new_if(at_debug.is_on()):start()
+    local ids = {}
+    for id, record in pairs(_resolved) do
+        if record.combat and (record.binoc or record.nvg) then ids[#ids + 1] = id end
+    end
+    timer:stop()
+    xslice.start(SLICE_QUEUE, ids, { step = 1, func = _run_slice_item })
+    if at_debug.is_on() then
+        at_debug.debug("[GEAR] %s carriers=%d [%.3fms]", night and "night" or "day", #ids, timer:get_ms())
+    end
+end
+
 local function _load_config()
     local ini = ini_file(GEAR_LTX)
     if not (ini and ini:section_exist(GEAR_SECTION)) then return end
@@ -209,6 +239,8 @@ local function _load_config()
 end
 
 local function _on_first_update()
+    RemoveTimeEvent(EVENT_ID, MONITOR_ID)
+    CreateTimeEvent(EVENT_ID, MONITOR_ID, MONITOR_PERIOD_SEC, _run_monitor)
     local function format_state(b) return b and "on" or "off" end
     at_debug.info("Gear source initialized (enabled=%s resist=%s dealt=%s disp=%s regen=%s aura=%s binoc=%s nvg=%s regen_bind=%s)",
         format_state(cfg.gear_enabled), format_state(cfg.gear_resist_enabled), format_state(cfg.gear_dealt_enabled),
