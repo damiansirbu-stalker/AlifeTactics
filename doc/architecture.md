@@ -650,13 +650,13 @@ The DLTX `mod_xr_danger_at.ltx` deletes the dead perceive keys of the `EDangerPe
 ### Healing
 
 Does: active first aid: a heal-rate multiplier, a pause while fighting, a per-rank medkit charge, a limp and heal gesture. It is a Decorator over three xr_eat_medkit members.
-Changes: `heal_hp`, `heal_bleed` and `consume_medkit` at `on_game_start`, the charge the first time he comes online, the limp pose on a 200ms monitor.
+Changes: `heal_hp`, `heal_bleed` and `consume_medkit` at `on_game_start`, the charge the first time he comes online (his rank's chance with Healing on, vanilla's 50% with it off), the limp pose on a 200ms monitor.
 Stops: bleed staunching stays vanilla. The animations play only near the player.
 
 ```
 on_game_start -> _register_heal_patch (at_healing.script): heal_hp, heal_bleed, consume_medkit
   _update_heal_hp: change_health x the multiplier; ResetTimeEvent while engaged (a live enemy, the weapon out or the enemy at contact range)
-zzz_at_healing_patch: unregisters vanilla xr_eat_medkit.on_register (the save-load charge re-roll)
+zzz_at_healing_patch: unregisters vanilla xr_eat_medkit.on_register (the save-load charge re-roll); at_healing rolls once in its place, Healing on or off
 mod_xr_eat_medkit_at.ltx: the medkit and bandage lists vanilla [plugin] omits
 _run_monitor (200ms): the limp pose, dropped when its gait stops matching
 ```

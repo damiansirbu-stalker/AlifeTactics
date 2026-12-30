@@ -42,6 +42,7 @@ local HEAL_ANIM_BANDAGE = "norm_torso_12_attack_0"
 local ENGAGED_MELEE_SQR = 5 * 5
 local LIMP_DECLINE_WINDOW = 100
 local WOUNDED_MEDKITS = { "medkit_script", "medkit", "medkit_army", "medkit_scientic" }
+local DEFAULT_CHARGE_CHANCE = 0.5
 
 local _RANK_TO_TIER = {
     novice       = "novice",
@@ -263,9 +264,10 @@ local function _register_wounded_trace()
     at_debug.info("[PATCH] xr_wounded.Cwound_manager.eat_medkit wrapped (wounded-consume trace)")
 end
 
+-- With Healing off the charge still rolls once, at vanilla's chance, where zzz_at_healing_patch removed vanilla's per-load roll.
 local function _on_net_spawn(npc, _se_obj)
-    if not _heal_active then return end
-    if cfg.healing_enabled == false then return end
+    local ranked = _heal_active and cfg.healing_enabled ~= false
+    if not (ranked or (xr_eat_medkit and xr_eat_medkit.on_register)) then return end
     if not npc or not IsStalker(npc) or not npc:alive() then return end
     local timer = xprofiler.new_if(at_debug.is_on()):start()
     local id = npc:id()
@@ -279,8 +281,8 @@ local function _on_net_spawn(npc, _se_obj)
     end
     _save_var(id, name, "at_charge_processed", true)
 
-    local tier = _get_rank_tier(npc)
-    local chance = (cfg["charge_chance_" .. tier] or 50) / 100
+    local tier = ranked and _get_rank_tier(npc) or "default"
+    local chance = ranked and (cfg["charge_chance_" .. tier] or 50) / 100 or DEFAULT_CHARGE_CHANCE
     local rolled = math_random()
     local granted = rolled < chance
     _save_var(id, name, "healing_charge", granted)
