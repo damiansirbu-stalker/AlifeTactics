@@ -152,7 +152,7 @@ at_world_trace (with at_world_trace_mutants), at_hud: registered only while thei
 ![Control loop](img/control-loop.png)
 
 - `_run_monitor` registers from `actor_on_first_update` and re-arms after a save load, because time events do not survive a load. It re-arms first, so an error costs a pass, not the loop.
-- It runs while Combat, Push, Pull, Hit reaction hold or Sneak attack is enabled (`at_core._apply_enabled`); Sneak attack reads the best-enemy clock the loop keeps.
+- It runs while Combat, Push, Pull, Hit reaction hold or Sneak attack is enabled (`at_core._apply_enabled`), Sneak attack only where the exe asks the body state, since it reads the best-enemy clock the loop keeps.
 - `monster_on_update` is a scheduler-cadence callback, not a render frame. A cadence gate inside it is a legitimate carrier.
 
 Lifecycle of a stalker record:
@@ -236,7 +236,7 @@ VISION_RANGE     max       at_reaction: the rank curve; at_gear: binoculars by d
 AURA             OR        at_gear: any artefact class
 ```
 
-- `register(effect, fn)` adds a provider, `resolve(npc, effect)` combines, `apply_binds(npc)` re-applies the effects bound at `npc_on_net_spawn` after a source invalidates its cache.
+- `register(effect, fn)` adds a provider, `resolve(npc, effect)` combines, `apply_binds(npc)` re-applies the effects bound at `npc_on_net_spawn` after a source invalidates its cache, and on the Gear pass when day turns to night or back.
 - A provider walks the NPC on its first call and caches in its module. The `net_spawn` applier is the first caller, so the walk stays out of the hit and shot callbacks.
 - The aura particle has no stop path, because `stop_particles` trips the engine bone assert on a non-renderable bone. It dies with the game object.
 
@@ -335,7 +335,7 @@ check_end          every end check while open          a reason, or nil         
 - X-Ray's `evaluate` returns a boolean. Here it returns the trigger's name, which the trace and the stuck guard read.
 - `evaluate` reads tables, the facts and cheap engine state, and sets the threat it answers. A search or a ray belongs to `find_destination`, which may claim a cover.
 - The maneuvers share one `execute`, `at_maneuvers.execute_state`, which applies the body the body rule read, else the entry's fire, posture, movement and facing.
-  Reload cover's own `execute` orders the reload first, then calls it.
+  Reload cover's own `execute` orders the reload first, then calls it. Pickoff's own `execute` takes his stance from the cover posture, then calls it with that stance.
 - An action's `initialize` and `finalize` belong to the graft: the start and the release are the machinery's, the same for every maneuver.
 Changes: destination, fire intent, posture, movement and facing, set once and re-applied on the update check.
 Stops: one open maneuver per stalker, bounded by the impose budget, ended on arrival, the cap or a broken premise, cleared on a wound, death, going offline and release.
@@ -346,11 +346,11 @@ Maneuvers is the only AT system that writes a destination (`xcombat.set_destinat
 select (try_maneuver -> _run_selection):
   _can_maneuver: the Combat toggle, not a companion
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker; inside the gate radius
-  _find_takeover_refusal: the graft registered, outside smart cover, no playing animation, budget left
+  _find_takeover_refusal: the graft registered, outside smart cover, no stagger, overlay animation or flinch (`xcombat.is_body_busy`), budget left
   _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> unfit -> his answer -> shuffle -> evaluate -> find_destination
   _is_stuck -> _try_take_over -> _add_stuck_start: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
 update (run_maneuver -> _update_maneuver): skip while reloading or in a hit reaction; try_tactical_reload, then execute, which re-applies the maneuver's state
-       tactical reload: while he does not see his enemy, the reload order at X-Ray's line (`xcombat.get_reload_threshold` x his magazine), skipped by a stationary or STOW entry
+       tactical reload: while he does not see his enemy, the reload order at X-Ray's line (`xcombat.get_reload_threshold` x his magazine), skipped by a stationary or STOW entry and by Reload cover's own near-empty order
 end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the closing speed, then check_end, arrival or the cap; a lost enemy ends it
        an inertia step that ends on arrival or the cap -> _try_renew_maneuver: the filter and the walk for this maneuver, a new spot over 2 m away, one more start; renewed, the takeover stays up
 ```

@@ -239,6 +239,7 @@ local function _load_config()
 end
 
 local function _on_first_update()
+    _night = _is_night()
     RemoveTimeEvent(EVENT_ID, MONITOR_ID)
     CreateTimeEvent(EVENT_ID, MONITOR_ID, MONITOR_PERIOD_SEC, _run_monitor)
     local function format_state(b) return b and "on" or "off" end

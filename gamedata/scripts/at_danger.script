@@ -588,7 +588,7 @@ local function script_action_danger_grenade(npc,st,bd,best_danger_object,depende
 	local bdo_pos = bdo and bdo:position()
 	local dist = bdo_pos and npc:position():distance_to_sqr(bdo_pos)
 
-	local be = npc:best_enemy() or best_danger_object and npc:relation(best_danger_object) > 0 and best_danger_object
+	local be = xcombat.get_best_enemy(npc) or best_danger_object and npc:relation(best_danger_object) > 0 and best_danger_object
 
 	if (dist and dist >= GRENADE_FAR_M * GRENADE_FAR_M) then
 
@@ -897,7 +897,7 @@ function at_evaluator_check_danger:evaluate()
 		return false
 	end
 
-	if (self.object:best_enemy()) then
+	if xcombat.get_best_enemy(self.object) then
 		return false
 	end
 

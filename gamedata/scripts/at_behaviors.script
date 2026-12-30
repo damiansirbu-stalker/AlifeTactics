@@ -259,6 +259,10 @@ local function _update_pull_npc(npc, state, tg)
         return
     end
     if state.pull then
+        if not _get_target(state) then
+            _clear_pull_npc(npc, state, "no_target", tg)
+            return
+        end
         if not _get_pull_cause(npc, state, tg, true)
             and (tg - state.pull_at) >= PULL_HOLD_MIN_MS then
             _clear_pull_npc(npc, state, "recovered", tg)

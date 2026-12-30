@@ -399,6 +399,11 @@ function get_recent_sudden_attack(id)
     return rec
 end
 
+--- True when this exe asks the combat body state, so Sneak attack can act.
+function is_sudden_attack_active()
+    return _sudden_attack_active
+end
+
 function on_game_start()
     _load_config()
     RegisterScriptCallback("npc_on_best_cover_changed",      _on_best_cover_changed)

@@ -218,7 +218,7 @@ local function _apply_enabled()
         for _, state in pairs(_npc_states) do at_maneuvers.apply_enabled_npc(state, now) end
     end
     if cfg.combat_enabled or cfg.push_enabled or cfg.pull_enabled or cfg.combat_hit_hold
-        or (cfg.commitment_enabled and cfg.commitment_sudden_attack) then
+        or (cfg.commitment_enabled and cfg.commitment_sudden_attack and at_commitment.is_sudden_attack_active()) then
         _start_monitor()
     else
         for _, state in pairs(_npc_states) do state.actor_dist_sqr = nil end
