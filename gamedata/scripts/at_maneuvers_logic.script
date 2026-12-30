@@ -25,6 +25,8 @@ local TRIGGER_HURT_EXPOSED, TRIGGER_UNARMED_EXPOSED, TRIGGER_HIT_EXPOSED = "hurt
 local TRIGGER_HURT, TRIGGER_UNARMED, MANEUVER_FLEE, DECLINE_RAY = "hurt", "unarmed", "flee", "ray"
 -- Unit vectors from threats around him that sum shorter than this cancel out, and Flee runs away from the nearest instead.
 local FLEE_CANCEL_SUM = 0.5
+-- A flee target holds no hostile stalkers and no mutants (xsmart.has_creatures).
+local CREATURES_FLEE = { enemy = false, mutants = false }
 -- The body rule's two bodies, built at load: aimed at, he faces the man and fires walking; not aimed at, he runs facing his path, weapon up.
 local BODY_FACE, BODY_PATH
 local _exposure_dir
@@ -406,14 +408,14 @@ local function _compute_away_dir(npc, state, facts)
     return len > 0 and sx / len or nil, len > 0 and sz / len or nil
 end
 
--- The nearest smart past the floor with no enemy squad, whose bearing lies within the cone whose cosine is min_cos around the way away.
+-- The nearest smart past the floor with no hostile stalkers or mutants, whose bearing lies within the cone whose cosine is min_cos around the way away.
 local function _find_flee_smart(facts, ax, az, min_cos)
     local np = facts.npc_pos
     return xsmart.find_smart(np, { level_id = xlevel.get_actor_level(), min_distance = FLEE_BASE_MIN_DIST_M, filter = function(candidate)
         local sp = candidate.position
         local dx, dz = sp.x - np.x, sp.z - np.z
         local dist = math_sqrt(dx * dx + dz * dz)
-        return dist > 0 and (dx * ax + dz * az) / dist >= min_cos and not xsmart.has_enemy_squad(candidate.id, facts.faction)
+        return dist > 0 and (dx * ax + dz * az) / dist >= min_cos and xsmart.has_creatures(candidate.id, facts.faction, CREATURES_FLEE)
     end })
 end
 
@@ -427,11 +429,21 @@ local function _compute_off_deg(np, sp, ax, az)
     return math_deg(math_acos(cos))
 end
 
--- A running Flee chain keeps the smart its first step picked, while no enemy squad holds it; the floor applies to the first pick only.
+-- Trace a running Flee chain dropping its smart because hostile stalkers or mutants now hold it.
+local function _trace_chain_drop(facts, state)
+    if not at_debug.is_on() then return end
+    _trace_destination(facts, "[CMB] destination maneuver=flee id=%s name=%s chain_drop smart=%s reason=held",
+        show(state.id), show(state.name), show(state.flee_smart_id))
+end
+
+-- A running Flee chain keeps the smart its first step picked, while no hostile stalkers or mutants hold it; the floor applies to the first pick only.
 local function _find_chain_smart(state, facts)
     local maneuver = state.maneuver
     if not (state.is_taken_over and maneuver and maneuver.name == MANEUVER_FLEE and state.flee_smart_id) then return nil end
-    if xsmart.has_enemy_squad(state.flee_smart_id, facts.faction) then return nil end
+    if not xsmart.has_creatures(state.flee_smart_id, facts.faction, CREATURES_FLEE) then
+        _trace_chain_drop(facts, state)
+        return nil
+    end
     return xobject.get_se(state.flee_smart_id)
 end
 
