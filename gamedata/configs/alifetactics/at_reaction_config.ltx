@@ -48,15 +48,15 @@ vision_rank_pct = 2.9
 ; vrange_* is the per-rank detection-distance factor, the twin of vision_* on the other vision axis: it multiplies object_visible_distance (visual_memory_manager.cpp:303-318), setting how
 ; far out a stalker begins to notice a target where vision_ sets how fast once in sight. at_reaction registers it as the rank slice of at_effects_resolver's VISION_RANGE effect, combined
 ; highest-wins with a carried optic's factor; the resolver writes it at net_spawn via set_view_distance_factor. A tight band centred on vanilla, novice 1.00 to legend 1.15, the same shape as
-; vision speed. Dormant until the n038 view-distance bind exists on the exe; the setter no-ops below it, so the curve is inert but live the moment the bind arrives.
+; vision speed. Dormant until the view-distance bind exists on the exe; the setter no-ops below it, so the curve is inert but live the moment the bind arrives.
 vrange_base     = 1.00
 vrange_rank_pct = 2.1
 
 ; qsize_* / qinterval_* are the two fire-queue scales, fed to npc:set_fire_queue_scale (#603) at spawn: qsize_ multiplies the combat planner's burst size, qinterval_ the inter-burst
 ; pause (select_queue_params, stalker_combat_action_base.cpp:246-254). Higher rank = crisper short bursts (qsize < 1) at a tighter cadence (qinterval < 1). Non-degradation invariant:
 ; qsize >= qinterval at every tier. rounds/min is proportional to size/(interval + size*dt), so qsize >= qinterval keeps rounds/min >= vanilla; a shorter burst drops only the dispersed tail
-; rounds (past base_dispersioned_bullets_count, WeaponMagazined.cpp:797-800), so per-shot% rises. Volume >= vanilla plus per-shot% >= vanilla gives hits/min >= vanilla
-; (doc/library/modding/npc-combat-effectiveness.md, the queue section). Novice 1.00/1.00 = exact vanilla. Near-flat spans on purpose: the per-rank axis stays barely visible out of the box,
+; rounds (past base_dispersioned_bullets_count, WeaponMagazined.cpp:797-800), so per-shot% rises. Volume >= vanilla plus per-shot% >= vanilla gives hits/min >= vanilla.
+; Novice 1.00/1.00 = exact vanilla. Near-flat spans on purpose: the per-rank axis stays barely visible out of the box,
 ; the MCM sliders still allow a wide spread.
 qsize_base         = 1.00
 qsize_rank_pct     = -0.6

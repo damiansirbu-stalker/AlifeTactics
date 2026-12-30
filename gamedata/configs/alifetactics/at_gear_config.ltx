@@ -17,8 +17,8 @@ nvg_range     = 1.50
 night_start_h = 22
 night_end_h   = 5
 
-; Chemical gives passive regen when the n039 engine bind (set_health_restore_boost) is present: an additive boost on the restore velocity (base 0.00003), sized as the chemical tier
-; strength x regen_scale. Provisional, tuned when n039 deploys; until then chemical folds into DAMAGE_RESIST (the D18 interim) and this key does nothing.
+; Chemical gives passive regen when the engine bind set_health_restore_boost is present: an additive boost on the restore velocity (base 0.00003), sized as the chemical tier
+; strength x regen_scale. Without the bind, chemical folds into DAMAGE_RESIST and this key does nothing.
 regen_scale = 0.003
 
 ; The aura every artefact carrier wears, whatever the artefact does. Applied by at_effects_resolver (the particle owner); this file holds the name because the carrier set is a gear fact.
@@ -28,7 +28,7 @@ regen_scale = 0.003
 ; to the artefact's own particles key, so an unset row can never bring back an effect nobody chose.
 ;
 ; Only config-referenced particle names belong here. A name living solely inside particles.xr can be absent from a particle library that ships its own set, and a missing name is an engine
-; fatal with no script-side existence check (r4.cpp:738-748, doc/library/modding/particles.md). burer_prepare is safe because vanilla m_burer.ltx:272 names it as Particle_Gravi_Prepare, so
+; fatal with no script-side existence check (r4.cpp:738-748). burer_prepare is safe because vanilla m_burer.ltx:272 names it as Particle_Gravi_Prepare, so
 ; any particle library ships it or its own burers stop telegraphing the gravi attack. aura_bone is the single torso bone the glow attaches to (at_effects_resolver, bone-verified, default-bone
 ; fallback if absent); one bone on purpose, since burer_prepare is wide and a second emitter overlaps into a smoke cloud.
 aura      = anomaly2\burer_prepare

@@ -84,7 +84,7 @@ local function _log_refused(hold, to_op)
     hold.refused[to_op] = (hold.refused[to_op] or 0) + 1
 end
 
--- The at_core record first: a stalker without one (a companion under "ignore companions") never liquidates (user ruling 2026-11-15); then his held answer.
+-- The at_core record first: a stalker without one (a companion under "ignore companions") never liquidates; then his held answer.
 local function _try_extend_hold(hold, npc, enemy, tg, id, label)
     if not cfg.commitment_liquidate then return false end
     if not at_core.get_combat_record(id) then return false end

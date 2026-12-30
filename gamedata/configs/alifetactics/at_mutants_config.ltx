@@ -37,27 +37,27 @@ gravity_attack = burer
 claw           = chimera, lurker
 backstrike     = chimera, lurker, burer, controller
 
-[select] ; the walk checks the conditions of up to this many shuffled candidates per beat; the first that fires wins and breaks (the budget - "max 3 checks", user 2026-10-27)
-; Repertoire, page toggle and cooldown filter BEFORE the shuffle and never spend a slot (user ruling 2026-11-15).
+[select] ; the walk checks the conditions of up to this many shuffled candidates per beat; the first that fires wins and breaks
+; Repertoire, page toggle and cooldown filter BEFORE the shuffle and never spend a slot.
 candidates = 3
 
 [cooldown] ; per-mutant re-fire gaps in ms, one row per key; every move waits on its own row AND the shared any_move row; a key with no row never cools down
-any_move       = 10000  ; between any two of our moves by one mutant, every move, no exceptions (user 2026-11-17): two Jupiter chimeras chained leap, rear strike and claw inside one second. A per-species shared key was tried and removed 2026-11-15: one leap per 10s for a whole pack was far too easy.
-high_leap      = 20000  ; before the same leap again (user ruling: 10s between two of our leaps, 20s before the same one)
+any_move       = 10000  ; between any two of our moves by one mutant, every move; a key shared by a whole species would make a pack far too easy
+high_leap      = 20000  ; before the same leap again (10s between two of our leaps, 20s before the same one)
 punishing_leap = 20000
 hunting_leap   = 20000
 feral_leap     = 20000
 catching_leap  = 20000
 cutoff_leap    = 20000
 closing_leap   = 20000
-claw           = 10000  ; stamped on every claw roll, fired or not (user ruling); 10 s like the backstrike, two Jupiter chimeras clawed 8 times in 80 s at 2 s (user 2026-11-17)
-backstrike     = 10000  ; between two arms of the rear strike (user 2026-11-17): armed, the engine strikes every 0.5-1 s on its own (control_melee_jump.cpp:7-8), the Jupiter chimera blender
+claw           = 10000  ; stamped on every claw roll, fired or not; 10 s like the backstrike, two Jupiter chimeras clawed 8 times in 80 s at 2 s
+backstrike     = 10000  ; between two arms of the rear strike: armed, the engine strikes every 0.5-1 s on its own (control_melee_jump.cpp:7-8), the Jupiter chimera blender
 flee           = 120000 ; a routed mutant does not re-rout as soon as its committed window closes
 cloak          = 5000   ; re-cloak gap, so it cannot flicker-spam
 gravity_attack = 8000   ; a little over one throw-and-release cycle; the engine's own throws stamp it too, so ours never chains onto one
 
 [caps] ; the after-hit hold: when our offensive move (leaps, claw, backstrike, gravity) lands on the player, no mutant starts one on him for this long; the creature's own attacks, flee, cloak and moves against NPCs pass free
-after_hit_ms = 5000 ; every Jupiter death of 2026-11-18 was a second hit 3-5 s after the first, from two chimeras (user 2026-11-18)
+after_hit_ms = 5000 ; no second hit from the same mutant inside this, which kills in 3-5 s from two chimeras
 
 [intelligence]
 cap = 0.75
@@ -67,32 +67,32 @@ ttl_ms = 10000
 
 [premises] ; the reads the move handlers share through the pass facts
 above_m    = 0.8      ; object-position height delta that counts as the enemy being elevated (the game's own dog standard, dog.cpp:410-422) - the High leap and Closing leap perch trigger
-perch_gap_m = 1.0     ; the enemy off the navmesh by more than this also counts as perched: a low rock a sucker cannot reach read 0.5-0.7m above it (field 2026-11-16)
+perch_gap_m = 1.0     ; the enemy off the navmesh by more than this also counts as perched: a low rock a sucker cannot reach read 0.5-0.7m above it
 
 [leap] ; the numbers every leap shares; the force is rolled once per mutant at adoption
 basis           = 2.0  ; the force basis for a species with no jump_factor (the bloodsucker's jump config never loads); every leaper ships 2.0
-force_min_mult  = 1.0  ; every leap flies at basis x [min, max] spread by Wild, so 2.0-3.0 and 2.5 with Wild off (the field-tested 10-01 probe band, narrowed by the user)
+force_min_mult  = 1.0  ; every leap flies at basis x [min, max] spread by Wild, so 2.0-3.0 and 2.5 with Wild off
 force_max_mult  = 1.5
 sense_ms        = 1000 ; a leap needs the mutant to have sensed its enemy this recently (its enemy memory): one 600ms beat plus vision-update slack
-min_m           = 3    ; no leap but a perch leap inside this: field 2026-11-15, every leap at 0.6-2.2 m stranded or flew through the player in 0.2s, every one from 2.7 m landed clean; claw owns point-blank
+min_m           = 3    ; no leap but a perch leap inside this: a leap under 2.7 m strands or flies through the player; the claw owns point-blank
 stuck_margin_ms = 1000 ; a jump still holding the body past its flight time plus this is logged as stuck, the freeze check
 
-[lead] ; the Catching and Cutoff leap lead over the enemy's current velocity: Intelligence scales it, capped at a full intercept; it counts the flight only, so a Catching leap lands short of a fast runner by its crouch (m35)
+[lead] ; the Catching and Cutoff leap lead over the enemy's current velocity: Intelligence scales it, capped at a full intercept; it counts the flight only, so a Catching leap lands short of a fast runner by its crouch
 floor_mult    = 0.5  ; the lead gain at zero Intelligence, as a fraction of a full intercept (CANDIDATE, field-tune)
 max_m         = 1.0  ; the lead offset cap: with no steering a leap hits only within about 1m of its aim point
 navmesh_gap_m = 2.5  ; a lead point farther than this above its floor counts as off the navmesh and falls back to the unled point
 
 [motion] ; the enemy motion read, one sample per 600ms beat
 move_min_m = 0.5 ; moving: the enemy covered more than this since the last beat, in any direction - the premise of all four moving-enemy leaps
-; A steady-direction read (two beats, a turn under 30 deg) gated Catching and Cutoff until 2026-11-15: it passed 1 in 1869 checks against a player, so Personality alone tells the four apart (user ruling).
+; Personality alone tells the four moving-enemy leaps apart.
 
 [closing_leap] ; the bloodsucker gap-closer
-aim_max_m  = 15  ; the aim case ends here, the chimera's own jump reach (m_chimera.ltx:137); was the 9-10 m draw radius, too tight in the field (user 2026-11-15); a perch fires at any distance
+aim_max_m  = 15  ; the aim case ends here, the chimera's own jump reach (m_chimera.ltx:137); was the 9-10 m draw radius, too tight in the field; a perch fires at any distance
 aim_min_m  = 4.5 ; the aim case starts outside the bloodsucker's own charge band (Run_Attack_Dist 3.5-4.5, m_bloodsucker.ltx:146)
 
 [survival] ; the flee trigger: health below this fraction while far enough to disengage and not nose-on to the enemy
-health_frac   = 0.40 ; was 0.30: at 0.30 a hurt mutant died before it could turn (field 2026-11-15, 0 flees in 12 boars), user ruling 0.40
-min_dist_m    = 10 ; the actor must be at least this far to flee - inside bite range the mutant stays in the fight (was 20, never met in melee, user ruling 10)
+health_frac   = 0.40 ; a hurt mutant under 0.30 dies before it can turn
+min_dist_m    = 10 ; the actor must be at least this far to flee - inside bite range the mutant stays in the fight
 face_cone_deg = 60 ; skip the flee while the enemy sits within this cone of the mutant's nose - no 180 turn-and-die, a tangent or already-turned mutant flees
 hold_min      = 45000
 hold_max      = 75000
@@ -101,7 +101,7 @@ hold_max      = 75000
 facing_cone_deg = 60 ; watching: the enemy roughly faces the mutant - gravity skips a facing player so it never steals the burer's shield
 aim_cone_deg    = 15 ; aiming: the enemy holds the crosshair ON the mutant - the Punishing leap and Closing leap aim trigger (field-tune)
 
-; The leap fire gate (restrictor, distance band, angle, height) is the engine can_jump, mirrored in xmonster.try_monster_jump until the jump PR (n070) ships; the handler believes the return.
+; The leap fire gate (restrictor, distance band, angle, height) is the engine can_jump, mirrored in xmonster.try_monster_jump while the exe exposes no jump check; the handler believes the return.
 
 [adapt] ; the Hunting and Feral leap air-steering gain band = the vanilla envelope (borya 0.3, pseudodog 0.5, cat 0.6)
 factor_min = 0.3
@@ -122,14 +122,14 @@ hit_ms      = 3000  ; a hit within this window counts as "recently hit" - shoot 
 window_ms   = 2500  ; hold the forced invisibility this long, then release to the engine's natural flicker
 
 [jump_delay] ; per-species jump rest in ms, written over the install's jump_delay at adoption: after any jump, ours too, the creature's own next jump waits this long
-chimera = 3000 ; vanilla ships the chimera class 0 (m_chimera.ltx:131), so it re-jumped the instant it landed: a hit 1 s after our Cutoff (field 2026-11-18); 3000 is the dog and pseudodog value
+chimera = 3000 ; vanilla ships the chimera class 0 (m_chimera.ltx:131), so it re-jumped the instant it landed: a hit 1 s after our Cutoff; 3000 is the dog and pseudodog value
 lurker  = 3000
 
 [backstrike] ; per-species motion pair for the rear spin-strike; motions must carry attack_params rows
 arc_deg    = 120
 window_ms  = 1000 ; the arm stays open this long: the engine's own gap is 500-1000 ms, so one strike, two at most; the end relay closes it on the strike where the exe has it
 near_m     = 4    ; the engine strikes inside this (MAX_DISTANCE_TO_ENEMY, control_melee_jump.cpp:9), so the arm waits for it
-chimera    = jump_attack_0, jump_attack_0 ; both sides the 1.2 row below, not the leap's 1.75 (jump_attack_1): user 2026-11-17
+chimera    = jump_attack_0, jump_attack_0 ; both sides the 1.2 row below, not the leap's 1.75 (jump_attack_1)
 lurker     = jump_attack_0, jump_attack_0
 burer      = stand_attack_0, stand_attack_0
 controller = stand_attack_0, stand_attack_1
@@ -146,14 +146,14 @@ ability_pct     = 0.20
 ; the at_faction Personality twin, section = personality_<move>, key = species, default covers a species listed in [moves] without a row).
 ; A 0.8 move sits in 8 of 10 individuals, who then take every opening the Intelligence roll passes; the other 2 never try it. 1 always, 0 never.
 ; Each leap carries its OWN section and they share nothing; the situation (elevation / aiming / motion) decides which leap is eligible on a beat.
-; The tables are preferences, never certainties (user ruling 2026-11-15): a species favours one or two leaps at 0.7-0.8 and dislikes others at 0.3-0.4.
-; THE LETHALITY LADDER (user ruling 2026-11-15): every table change is checked against it. Score = sum of chance x weight; the weights come from the field hit rates
-; of 2026-11-15 (Feral 7 of 7, Punishing 21 of 25, Cutoff 3 of 3, Hunting 5 of 8): High 1, Punishing 2, Hunting 2, Feral 3, Catching 1, Cutoff 2, claw 1.2, backstrike 0.8.
+; The tables are preferences, never certainties: a species favours one or two leaps at 0.7-0.8 and dislikes others at 0.3-0.4.
+; THE LETHALITY LADDER: every table change is checked against it. Score = sum of chance x weight, the weights from the leaps' hit rates:
+; High 1, Punishing 2, Hunting 2, Feral 3, Catching 1, Cutoff 2, claw 1.2, backstrike 0.8.
 ;   dog 2.4 (beginner: High and Punishing, straight open jumps, m_dog.ltx:152-163)   cat 3.3 (beginner: Punishing from the blind side)   psy_dog 3.1 (its phantoms fight)
 ;   pseudodog 4.6 (even, the dog's strong cousin)   lurker 6.6 (the telegraphed hunter: Hunting, Cutoff, the claw)   snork 6.9 (the guided acrobat: Hunting, Feral)
 ;   chimera 9.0 (apex: three instant leaps at 0.8, the claw). Burer, controller, bloodsucker and poltergeist fight on another axis (gravity, psi, cloak, telekinesis) and sit off this scale.
 ; The values ARE each creature's temperament - who pounces, who routs, who holds - grounded in GSC's per-species bestiary (характер) and
-; the creature_courage ratings [8] (doc/gsc/gsc-design-documents.md), the engine panic_threshold (flee propensity), and the species ecology.
+; GSC's creature_courage ratings, the engine panic_threshold (flee propensity), and the species ecology.
 
 [personality_high_leap] ; High leap - the wind-up jump up at an elevated enemy
 default     = 0.5
@@ -225,7 +225,7 @@ default = 1.0
 chimera = 1.0
 lurker  = 0.8
 
-[personality_flee] ; break off when hurt and far; flesh and fracture flee most, the hunters and the pseudogigant rarely (no row is ever 0: every species keeps a chance, user ruling 2026-11-15)
+[personality_flee] ; break off when hurt and far; flesh and fracture flee most, the hunters and the pseudogigant rarely (no row is ever 0: every species keeps a chance)
 default     = 0.5
 flesh       = 0.8
 fracture    = 0.6

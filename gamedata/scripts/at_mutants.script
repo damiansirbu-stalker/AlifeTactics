@@ -63,7 +63,7 @@ local DECISION_MOVES = {
     "gravity_attack", "cloak", "backstrike", "flee",
 }
 
--- The panic moves: each checks 1 - Intelligence on its own, so a dull mutant flees more (user 2026-11-15); the others need the Intelligence check passed.
+-- The panic moves: each checks 1 - Intelligence on its own, so a dull mutant flees more; the others need the Intelligence check passed.
 local PANIC_MOVES = { flee = true }
 
 -- The leaps a species may carry; any one of them makes the mutant a leaper that rolls its leap numbers at adoption.
@@ -639,7 +639,7 @@ local function _find_leap_refusal(mob, rec, now, near_ok)
 end
 
 -- Perched: the enemy above the mutant and inside its jump reach, standing [premises] above_m higher (the dog standard) or off the navmesh past perch_gap_m.
--- Below the mutant or past the reach is never a perch, however the mesh reads there (field 2026-11-17: leaps at 26 and 40 m, at a player 1.2 m lower).
+-- Below the mutant or past the reach is never a perch, however the mesh reads there.
 local function _is_enemy_perched(rec, facts)
     if facts.dist > rec.reach_m then return false end
     local dy = facts.enemy_pos.y - facts.mob_pos.y
@@ -660,7 +660,7 @@ local function _find_punishing_leap_refusal(mob, rec, now)
     return _find_leap_refusal(mob, rec, now)
 end
 
--- The four moving-enemy leaps share one premise, the enemy moved over [motion] move_min_m since the last beat (Personality tells them apart, user 2026-11-15).
+-- The four moving-enemy leaps share one premise, the enemy moved over [motion] move_min_m since the last beat (Personality tells them apart).
 -- Hunting and Feral steer toward it in flight, Catching and Cutoff aim ahead of it; Hunting and Catching wind up first.
 local function _find_moving_leap_refusal(mob, rec, now)
     if not rec.facts.moving then return "still" end
@@ -763,7 +763,7 @@ local function _build_order(target, force, steered, lead_m)
 end
 
 -- High leap: the jump up at an enemy above the mutant, the one leap the vanilla dog test aims at a perch (dog.cpp:410-422).
--- It keeps the species wind-up and flies at the mutant's own force, like every leap (field 2026-11-17: pinned at the basis it lobbed, 1.5 s for 8 m).
+-- It keeps the species wind-up and flies at the mutant's own force, like every leap.
 local function _try_high_leap(mob, rec, _move, now)
     local refusal = _find_high_leap_refusal(mob, rec, now)
     if refusal then return _log_refusal(rec, MOVE_HIGH_LEAP, refusal) end
@@ -791,7 +791,7 @@ local function _try_feral_leap(mob, rec, _move, now)
     return _execute_leap(mob, rec, MOVE_FERAL_LEAP, now, _build_order(rec.facts.enemy_pos, rec.leap_force, true, 0))
 end
 
--- Catching leap: the wind-up pounce at where the enemy will be, with no steering; the lead counts the flight only, not the crouch (m35, the wind-up probe).
+-- Catching leap: the wind-up pounce at where the enemy will be, with no steering; the lead counts the flight only, not the crouch.
 local function _try_catching_leap(mob, rec, _move, now)
     local refusal = _find_moving_leap_refusal(mob, rec, now)
     if refusal then return _log_refusal(rec, MOVE_CATCHING_LEAP, refusal) end
