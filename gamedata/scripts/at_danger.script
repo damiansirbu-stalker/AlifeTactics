@@ -18,6 +18,8 @@ local EVAL_BUDGET = 200
 local GRENADE_FAR_M = 12
 local GRENADE_CHANCE_PCT = 33
 
+local _danger_inertion_actor, _danger_ignore_actor
+
 local _condlist_cache = {}
 local function _parse_cached(npc, bd_name, key, src)
 	if src == nil then return nil end
@@ -27,6 +29,16 @@ local function _parse_cached(npc, bd_name, key, src)
 		_condlist_cache[src] = parsed or false
 	end
 	return parsed or nil
+end
+
+-- The player-source row where the winning xr_danger reads one (GAMMA AI Rework), else the shared row; vanilla ships those sections and never reads them.
+local function _get_danger_row(rows, actor_rows, danger, bd_name)
+	if actor_rows then
+		local obj = danger:object()
+		local row = obj and obj:id() == AC_ID and actor_rows[bd_name]
+		if row then return row end
+	end
+	return rows[bd_name]
 end
 
 local script_danger = {}
@@ -118,7 +130,7 @@ end
 
 local function danger_in_radius(npc,best_danger,bd_type)
 	local bd_name = bd_types[bd_type]
-	local src = DangerIgnore[bd_name]
+	local src = _get_danger_row(DangerIgnore, _danger_ignore_actor, best_danger, bd_name)
 	local condlist = _parse_cached(npc, bd_name, "danger_object", src)
 	local ignore_distance = condlist and tonumber(xr_logic.pick_section_from_condlist(db.actor,npc,condlist)) or 0
 
@@ -374,7 +386,7 @@ local function eval_danger_raw(self)
 		end
 	end
 
-	local src = DangerInertion[bd_name]
+	local src = _get_danger_row(DangerInertion, _danger_inertion_actor, danger, bd_name)
 	local inertion = tonumber(xr_logic.pick_section_from_condlist(db.actor, npc, _parse_cached(npc, bd_name, "danger_inertion_time", src))) or 0
 	local danger_time = cur_danger_time
 
@@ -1124,6 +1136,8 @@ local function _install_patches()
 	if _patched then return end
 	_patched = true
 	_actid = xr_danger.actid or _actid
+	_danger_inertion_actor = rawget(xr_danger, "DangerInertionActor")
+	_danger_ignore_actor = rawget(xr_danger, "DangerIgnoreActor")
 	xr_danger.setup_generic_scheme = setup_generic_scheme
 	xr_danger.add_to_binder        = add_to_binder
 	xr_danger.configure_actions    = configure_actions

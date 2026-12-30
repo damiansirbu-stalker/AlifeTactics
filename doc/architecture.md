@@ -643,7 +643,7 @@ Stamp grades, weakest first:
   so no stamp walks a sheltered stalker out.
 - Attempted murder (`danger_knife_miss`) is the Sound knife stamp, without a relation check. A neutral or friend takes the Neutral gunfire admission.
 
-The DLTX `mod_xr_danger_at.ltx` deletes the dead perceive keys of the `EDangerPerceiveType` name collision (`danger_object.h`). Detection distances come from the winning xr_danger.ltx.
+The DLTX `mod_xr_danger_at.ltx` deletes the dead perceive keys of the `EDangerPerceiveType` name collision (`danger_object.h`). Detection distances come from the winning xr_danger.ltx, and a danger the player caused takes the player rows where the winning xr_danger reads them (GAMMA AI Rework).
 
 ## Mechanics
 
