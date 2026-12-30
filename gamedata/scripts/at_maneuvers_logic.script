@@ -344,7 +344,7 @@ reload_cover = {
         return vid
     end,
 
-    execute = function(npc, enemy, state, _tg)
+    execute = function(npc, enemy, state)
         if state.trigger == TRIGGER_NEAR_EMPTY then _try_reload_order(npc, state, NEAR_EMPTY_ROUNDS) end
         return at_maneuvers.execute_state(npc, enemy, state)
     end,
@@ -623,7 +623,7 @@ pickoff = {
         return npc:level_vertex_id()
     end,
 
-    execute = function(npc, enemy, state, _tg)
+    execute = function(npc, enemy, state)
         local want, _, decline = move.stand, false, "unseen"
         if enemy then want, _, decline = at_conduct.select_posture(npc, enemy) end
         local stance = want == move.crouch and xcombat.CROUCH or xcombat.STAND

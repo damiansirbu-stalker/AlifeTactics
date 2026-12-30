@@ -390,7 +390,7 @@ local function _start_maneuver(npc)
     local enemy = xcombat.resolve_enemy(state.enemy_id)
     if not enemy then _stop_maneuver(state, tg, "enemy_lost") return end
     state.sent = xcombat.set_destination(npc, state.dest)
-    local fire = maneuver.execute(npc, enemy, state, tg)
+    local fire = maneuver.execute(npc, enemy, state)
     state.fire_seen = fire
     state.maneuver_at = tg
     _trace_begin(npc, state, fire)
@@ -550,7 +550,7 @@ local function _update_maneuver(npc, state, tg)
         if enemy then _check_sight_lost(state, maneuver, sight_id) end
     end
     at_maneuvers_logic.try_tactical_reload(npc, enemy, state)
-    local fire, fire_reason = maneuver.execute(npc, enemy, state, tg)
+    local fire, fire_reason = maneuver.execute(npc, enemy, state)
     if not at_debug.is_on() then return end
     _trace_fire(state, maneuver, fire, fire_reason, tg)
     local target = _get_state_mgr_target(state.id)

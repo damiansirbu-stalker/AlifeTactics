@@ -331,7 +331,7 @@ execute            every update phase while open       the applied fire and its 
 check_end          every end check while open          a reason, or nil               ours; X-Ray has no such hook
 ```
 
-- `evaluate` and `find_destination` take `(npc, enemy, state, tg, facts)`, and `execute` and `check_end` take `(npc, enemy, state, tg)`.
+- `evaluate` and `find_destination` take `(npc, enemy, state, tg, facts)`, and `execute` takes `(npc, enemy, state)`, its body read from the record, and `check_end` takes `(npc, enemy, state, tg)`.
 - X-Ray's `evaluate` returns a boolean. Here it returns the trigger's name, which the trace and the stuck guard read.
 - `evaluate` reads tables, the facts and cheap engine state, and sets the threat it answers. A search or a ray belongs to `find_destination`, which may claim a cover.
 - The maneuvers share one `execute`, `at_maneuvers.execute_state`, which applies the body the body rule read, else the entry's fire, posture, movement and facing.
