@@ -504,6 +504,8 @@ local function _run_selection(npc, state, tg)
     _trace_decision(state, enemy, maneuver and maneuver.name)
 end
 
+local SIGHT_LOST_LIMIT = 3
+
 local function _check_sight_lost(state, maneuver, sight_id)
     if state.sight_warned then return end
     if maneuver.fire ~= xcombat.FIRE and maneuver.fire ~= xcombat.SNIPE then return end
@@ -512,7 +514,7 @@ local function _check_sight_lost(state, maneuver, sight_id)
         return
     end
     state.sight_lost_count = (state.sight_lost_count or 0) + 1
-    if state.sight_lost_count < 3 then return end
+    if state.sight_lost_count < SIGHT_LOST_LIMIT then return end
     state.sight_warned = true
     at_debug.warn("[CMB] sight_lost id=%d maneuver=%s threat=%d sight=%d - committed-target sight lost",
         state.id, maneuver.name, state.enemy_id, sight_id)
