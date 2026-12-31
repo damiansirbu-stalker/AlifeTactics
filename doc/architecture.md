@@ -759,7 +759,7 @@ The General page holds `mut_int_base`, `mut_int_rank_pct` and `mut_wild`.
 
 Pacing:
 - `[cooldown]` holds one row in ms per key, kept per mutant in `rec.ready_at` (`_check_cooldown`, `_add_cooldown`). A key without a row does not cool down.
-- A move waits on its own key and the shared `any_move` row. `_check_ready` names the blocking key, and `_add_fired` stamps both. The claw stamps on each roll.
+- A move waits on its own key and the shared `any_move` row. `_find_blocking_cooldown` names the blocking key, and `_add_fired` stamps both. The claw stamps on each roll.
 - The gravity relay stamps the same key on an engine-fired throw.
 - The after-hit hold: when our offensive move lands on the player within a short window of its fire, no mutant starts an offensive move on him for `[caps] after_hit_ms`.
   `_on_actor_before_hit` sets it and `_check_start` reads it. The offensive moves are the leaps, claw, backstrike and gravity.

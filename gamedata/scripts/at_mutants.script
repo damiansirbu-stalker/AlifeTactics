@@ -225,7 +225,7 @@ local function _add_fired(rec, move, now)
 end
 
 -- The keys a move waits on: its own and the shared any_move key. Returns the blocking key for the trace, nil when ready.
-local function _check_ready(rec, move, now)
+local function _find_blocking_cooldown(rec, move, now)
     if not _check_cooldown(rec, move, now) then return move end
     if not _check_cooldown(rec, COOLDOWN_ANY, now) then return COOLDOWN_ANY end
     return nil
@@ -856,8 +856,8 @@ end
 -- The claw gates on the contact lane: the cheap record fields first, then the live reach and facing, then the engine-state gate.
 -- It records the live target and distance on rec.contact_pos and rec.contact_dist for the launch.
 local function _find_claw_refusal(mob, rec, now)
-    if not _check_cooldown(rec, MOVE_CLAW, now) then return "cooldown" end
-    if not _check_cooldown(rec, COOLDOWN_ANY, now) then return COOLDOWN_ANY end
+    local blocking = _find_blocking_cooldown(rec, MOVE_CLAW, now)
+    if blocking then return blocking end
     if not rec.dist or rec.dist > _tun_num.claw_near_m then return "far" end
     if rec.flee_until > now or rec.gravity_release > now then return "window" end
     local enemy = mob:get_enemy()
@@ -977,7 +977,7 @@ local function _filter_moves(rec, now)
     for i = 1, #DECISION_MOVES do
         local move = DECISION_MOVES[i]
         local wanted = rec.moves[move] and _check_toggle(rec, move) and (move ~= MOVE_FLEE or _can_flee())
-        local key = wanted and _check_ready(rec, move, now)
+        local key = wanted and _find_blocking_cooldown(rec, move, now)
         if key then
             _log_cooldown(rec, move, key)
         elseif wanted and _check_decision(rec, move, now) then

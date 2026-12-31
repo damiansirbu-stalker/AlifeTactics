@@ -171,22 +171,24 @@ local function _on_combat_body_state(npc, world_operator, _body_state, flags)
     flags.body_state = held.want
 end
 
+local function _trace_band(id, row)
+    at_debug.debug("[SPACING] band id=%d kind=%s optimal=%s effective=%s", id, row.kind, row.optimal, row.effective)
+end
+
 --- The spacing row, his weapon's optimal and effective from xcombat.WEAPON_RANGES, lazily derived and TTL-cached; no distances when zombied or unarmed.
+--- The second return is true when this call built a band, so the caller logs it after its timer stops.
 local function _get_spacing_row(npc, id, tg)
     local row = _spacing[id]
-    if row and (tg - row.at) < SPACING_TTL_MS then return row end
+    if row and (tg - row.at) < SPACING_TTL_MS then return row, false end
     local kind = not (xcreature.is_zombied(npc)) and xcombat.get_weapon_kind(npc) or nil
     if not kind then
         row = { at = tg }
     else
         local range = xcombat.get_weapon_range(kind)
-        row = { at = tg, optimal = range.optimal, effective = range.effective }
-        if at_debug.is_on() then
-            at_debug.debug("[SPACING] band id=%d kind=%s optimal=%s effective=%s", id, kind, range.optimal, range.effective)
-        end
+        row = { at = tg, kind = kind, optimal = range.optimal, effective = range.effective }
     end
     _spacing[id] = row
-    return row
+    return row, kind ~= nil
 end
 
 local function _log_spacing(us, tg)
@@ -207,7 +209,8 @@ local function _on_min_dist(npc, base, flags)
     local timer = xprofiler.new_if(at_debug.is_on()):start()
     local tg = time_global()
     local id = npc:id()
-    local row = cfg.conduct_spacing and _get_spacing_row(npc, id, tg) or nil
+    local row, is_built
+    if cfg.conduct_spacing then row, is_built = _get_spacing_row(npc, id, tg) end
     local raised = base
     if row and row.optimal and row.optimal > base and not _push_max[id] and _is_disciplined(id, tg) then raised = row.optimal end
     local pull = _pull[id]
@@ -217,7 +220,10 @@ local function _on_min_dist(npc, base, flags)
         if row and at_debug.is_on() then row.eff_min = raised end
     end
     timer:stop()
-    if at_debug.is_on() then _log_spacing(timer:get_us(), tg) end
+    if at_debug.is_on() then
+        if is_built then _trace_band(id, row) end
+        _log_spacing(timer:get_us(), tg)
+    end
 end
 
 -- The maximum: every armed stalker may take cover out to his effective, so the engine's 20 m cap no longer pulls each pick inward.
@@ -226,7 +232,8 @@ local function _on_max_dist(npc, base, flags)
     local timer = xprofiler.new_if(at_debug.is_on()):start()
     local tg = time_global()
     local id = npc:id()
-    local row = cfg.conduct_spacing and _get_spacing_row(npc, id, tg) or nil
+    local row, is_built
+    if cfg.conduct_spacing then row, is_built = _get_spacing_row(npc, id, tg) end
     local capped = (row and row.effective and row.effective > base) and row.effective or base
     local push_cap = _push_max[id]
     if push_cap and push_cap < capped then capped = push_cap end
@@ -237,7 +244,10 @@ local function _on_max_dist(npc, base, flags)
         if row and at_debug.is_on() then row.eff_max = capped end
     end
     timer:stop()
-    if at_debug.is_on() then _log_spacing(timer:get_us(), tg) end
+    if at_debug.is_on() then
+        if is_built then _trace_band(id, row) end
+        _log_spacing(timer:get_us(), tg)
+    end
 end
 
 --- The output proof: on every actual cover change, log the pick's enemy distance beside the answered band.
