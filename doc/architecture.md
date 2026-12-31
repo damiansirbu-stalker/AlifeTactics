@@ -573,13 +573,13 @@ The same holds for movement and handling noise at a hostile hearer that `xr_comb
 A creature sound stays out of the danger scheme. A heard shot stays with the engine.
 
 ```
-npc_on_hear_callback -> _on_hear (at_sound.script), a hostile hearer, a player source:
-  _set_store_window: power x type factor >= the install's keep floor -> _store_open_at[id] = now
-  reload, empty, item-use within their radius -> a stamp at the sound position
+npc_on_hear_callback -> _on_hear (at_sound.script), a player source:
+  _is_memorable_sound (power x type factor >= the install's keep floor), or a reload, empty or item-use within its radius, else nothing
+  a hostile hearer (xcreature.is_actor_enemy, xr_combat_ignore.is_enemy) -> memorable: _set_store_window, _store_open_at[id] = now; in radius: a stamp at the sound position
 on_enemy_eval -> _on_enemy_eval: a fresh window, the player as enemy -> flags.override, flags.result = true
   asked inside the store: CSoundMemoryManager::add -> CEnemyManager::useful -> xr_combat_ignore.is_enemy
 actor_on_footstep, actor_on_land -> noise radius = base x stance (crouch 0) x surface x MCM multiplier x hearing scale
-_run_pass (500ms) -> cut by rain -> stamp each hostile in db.OnlineStalkers inside the radius
+_run_pass (500ms) -> drop the expired windows -> with Movement noise on: cut by rain -> stamp each hostile in db.OnlineStalkers inside the radius
 creature sound (a mutant, or a hostile stalker) -> _try_glance: standing, out of combat -> a same-state look refresh
 actor_on_hud_animation_mark, a knife swing -> _find_swing_target, the nearest stalker in front -> a short event
   a connecting hit reaches npc_on_before_hit first and clears it; a miss stamps watch
