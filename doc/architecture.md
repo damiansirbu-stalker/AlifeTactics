@@ -345,7 +345,7 @@ Maneuvers is the only AT system that writes a destination (`xcombat.set_destinat
 
 ```
 select (try_maneuver -> _run_selection):
-  _can_maneuver: the Combat toggle, not a companion
+  _find_combat_refusal: the Combat toggle, not a companion
   fighting: a live best enemy or a recent hit; a wounded enemy counts as none; the enemy is the player or a stalker; inside the gate radius
   _find_takeover_refusal: the graft registered, outside smart cover, no stagger, overlay animation or flinch (`xcombat.is_body_busy`), budget left
   _select_maneuver -> _filter_maneuvers -> _find_refusal: scope -> toggle -> rate limit -> unfit -> his answer -> shuffle -> evaluate -> find_destination

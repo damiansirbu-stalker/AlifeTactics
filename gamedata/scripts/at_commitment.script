@@ -153,7 +153,7 @@ local function _on_hit(npc, amount, _local_direction, _who, bone_index)
 end
 
 --- The commitment decline reason for this sighting (nil = commit to the hold).
-local function _get_decline_reason(npc, enemy, is_flank_exit, to_op)
+local function _find_hold_refusal(npc, enemy, is_flank_exit, to_op)
     local sees = xcombat.can_see(npc, enemy)
     if is_flank_exit then
         if sees then return "flank_resighted" end
@@ -180,7 +180,7 @@ local function _on_action_switch(npc, from_op, to_op, flags)
     local id = npc:id()
     local enemy = xcombat.get_best_enemy(npc)
     if not enemy then _log_decline(npc, id, "no_enemy") return end
-    local decline = _get_decline_reason(npc, enemy, is_flank_exit, to_op)
+    local decline = _find_hold_refusal(npc, enemy, is_flank_exit, to_op)
     if decline then _log_decline(npc, id, decline) return end
 
     local tg = time_global()

@@ -68,10 +68,10 @@ local function _is_fighting(enemy, state, tg)
     return at_core.has_recent_hit(state, tg, HIT_FIGHT_MS)
 end
 
-local function _can_maneuver(npc)
-    if not cfg.combat_enabled then return false end
-    if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return false end
-    return true
+local function _find_combat_refusal(npc)
+    if not cfg.combat_enabled then return "off" end
+    if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return "companion" end
+    return nil
 end
 
 local function _can_take_over(npc)
@@ -464,7 +464,7 @@ local function _try_take_over(npc, state, maneuver, dest, tg)
 end
 
 local function _run_selection(npc, state, tg)
-    if not _can_maneuver(npc) then state.fighting = false return end
+    if _find_combat_refusal(npc) then state.fighting = false return end
 
     local enemy = state.best_enemy_id and xcombat.resolve_enemy(state.best_enemy_id) or nil
     if enemy and xcreature.is_wounded(enemy, state.best_enemy_id) then enemy = nil end
@@ -596,7 +596,7 @@ local function _try_renew_maneuver(npc, enemy, state, tg)
 end
 
 local function _try_stop_maneuver(npc, state, tg)
-    if not _can_maneuver(npc) then _stop_maneuver(state, tg, "disabled") return end
+    if _find_combat_refusal(npc) then _stop_maneuver(state, tg, "disabled") return end
     if cfg.combat_emission_override and xlevel.is_surge() then _stop_maneuver(state, tg, "surge") return end
     local maneuver = state.maneuver
     local renewing = state.maneuver_at ~= nil and maneuver.has_inertia

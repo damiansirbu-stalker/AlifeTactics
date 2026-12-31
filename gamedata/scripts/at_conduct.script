@@ -111,14 +111,15 @@ local function _log_busy(id, busy_why, held)
         held and (held.want == move.crouch and "crouch" or "stand") or "none")
 end
 
---- The non-zombied admission gates (weapon kind, tier, the discipline answer), with their [CRPOP] marks.
-local function _check_admission(npc, id, crpop_id, now)
+--- The non-zombied admission gates (weapon kind, tier, the discipline answer), with their [CRPOP] marks; nil when admitted, else the refusal.
+local function _find_posture_refusal(npc, id, crpop_id, now)
     local kind = xcombat.get_weapon_kind(npc)
-    if not (kind and LONG_KINDS[kind]) then return false end
+    if not (kind and LONG_KINDS[kind]) then return "kind" end
     if crpop_id then _add_crpop("kind", crpop_id) end
     local elig = POSTURE_TIERS[at_faction.get_rank(npc).tier or ""] == true and _is_disciplined(id, now)
     if crpop_id then _add_crpop_elig(npc, crpop_id, elig) end
-    return elig
+    if not elig then return "undisciplined" end
+    return nil
 end
 
 --- Re-decide and store the held posture for one NPC; returns the fresh hold record.
@@ -150,7 +151,7 @@ local function _on_combat_body_state(npc, world_operator, _body_state, flags)
     local id = npc:id()
     local zombied = xcreature.is_zombied(npc)
     local tg = time_global()
-    if not zombied and not _check_admission(npc, id, crpop_id, tg) then
+    if not zombied and _find_posture_refusal(npc, id, crpop_id, tg) then
         _decision[id] = nil
         return
     end
