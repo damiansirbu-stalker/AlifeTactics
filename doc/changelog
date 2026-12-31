@@ -22,6 +22,8 @@
       - Changed Kite, Outrange and Flee to go on to their next step without handing the stalker back in between, while the reason to move still holds. A fleeing stalker keeps his rifle on his back from one step to the next.
       - Changed four tuning keys in at_maneuvers_config.ltx to the words the code now uses: select_period_ms, stuck_limit, rate_limit and rate_limit_sec, were begin_period_ms, repeat_limit, window_limit and window_limit_sec.
       - Changed each maneuver to name which way the stalker faces, the enemy or his path, as the new xlibs asks.
+      - Changed a maneuver to go on when the man it is about dies or goes down wounded. The stalker turns to the next man the move is about
+        and keeps going, and the move ends only when nobody is left standing. He used to stop and start the same move again a second later.
       - Fixed Flee. A fleeing stalker ran at his normal pace with his weapon in his hands.
         He now slings a rifle, shotgun or submachine gun onto his back and sprints. A pistol stays in his hand while he sprints.
       - Changed Flee to run to any location behind him that no enemy squad holds. He no longer needs a friendly base in reach to flee.

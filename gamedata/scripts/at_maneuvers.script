@@ -19,6 +19,7 @@ local STUCK_MOVE_SQR = STUCK_MOVE_M * STUCK_MOVE_M
 local STAGE_PICKED = "picked"
 local MANEUVER_PICKOFF, ENDS_ON_ARRIVAL = "pickoff", "arrival"
 local END_ARRIVED, END_CAP = "arrived", "cap"
+local SET_ENEMY_START, SET_ENEMY_RENEW, SET_ENEMY_DOWN = "start", "renew", "down"
 
 local SELECT_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS, MANEUVER_CAP_MS
 local STALL_MS, STALL_MOVE_SQR, STALL_CLOSE_M
@@ -369,6 +370,37 @@ local function _trace_reenter(state, maneuver, tg)
         state.released_at and math_floor(tg - state.released_at) or -1)
 end
 
+-- The man the picked maneuver answers, who becomes his enemy: the player for a player-only entry, else the threat it set, else his enemy now.
+local function _get_enemy_id(maneuver, state)
+    local threat = state.facts and state.facts.threat
+    return (maneuver.is_actor_only and AC_ID) or (threat and threat:id()) or state.enemy_id
+end
+
+-- The one writer of the open maneuver's enemy, CEnemyManager::set_enemy's role: at the start and each renewal the man its need found.
+-- On a down check he stays while he stands; dead or wounded, the need's man against X-Ray's standing target, else it; false while X-Ray holds the dead man.
+local function _set_enemy(npc, state, why)
+    local maneuver = state.maneuver
+    local from_id = state.enemy_id
+    if why ~= SET_ENEMY_DOWN then
+        state.enemy_id = _get_enemy_id(maneuver, state)
+    else
+        local enemy = xcombat.resolve_enemy(from_id)
+        if enemy and not xcreature.is_wounded(enemy, from_id) then return enemy end
+        if maneuver.is_actor_only then return nil end
+        local target = xcombat.get_best_enemy(npc)
+        local target_id = target and target:id()
+        if target_id and target_id == from_id and not enemy then return false end
+        if target_id and (xcreature.is_wounded(target, target_id) or (target_id ~= AC_ID and not IsStalker(target))) then target_id = nil end
+        if target_id then _find_trigger(maneuver, npc, target, state, time_global()) end
+        local threat = target_id and state.facts.threat
+        state.enemy_id = threat and threat:id() or target_id
+    end
+    if at_debug.is_on() and state.enemy_id ~= from_id then
+        at_debug.debug("[CMB] set_enemy id=%s maneuver=%s from=%s to=%s why=%s", show(state.id), show(maneuver.name), show(from_id), show(state.enemy_id), why)
+    end
+    return state.enemy_id and xcombat.resolve_enemy(state.enemy_id)
+end
+
 local function _start_maneuver(npc)
     local state = at_core.get_combat_record(npc:id())
     if not state or not state.maneuver then return end
@@ -379,7 +411,7 @@ local function _start_maneuver(npc)
         _trace_reenter(state, maneuver, tg)
     end
     state.granted_at = tg
-    local enemy = xcombat.resolve_enemy(state.enemy_id)
+    local enemy = _set_enemy(npc, state, SET_ENEMY_DOWN)
     if not enemy then _stop_maneuver(state, tg, "enemy_lost") return end
     state.sent = xcombat.set_destination(npc, state.dest)
     local fire = maneuver.execute(npc, enemy, state)
@@ -426,12 +458,6 @@ local function _find_takeover_refusal(npc)
     return nil
 end
 
--- The man the picked maneuver answers, who becomes his enemy: the player for a player-only entry, else the threat it set, else his enemy now.
-local function _get_enemy_id(maneuver, state)
-    local threat = state.facts and state.facts.threat
-    return (maneuver.is_actor_only and AC_ID) or (threat and threat:id()) or state.enemy_id
-end
-
 -- Spend one start of the budget bucket and of the rate limit, and keep an inertia answer alive; false when the bucket is spent.
 local function _try_add_start(state, maneuver, enemy_id, tg)
     local bucket = at_core.get_bucket("impose", enemy_id == AC_ID)
@@ -458,7 +484,7 @@ local function _try_take_over(npc, state, maneuver, dest, tg)
     state.dest = dest
     state.maneuver_at = nil
     state.begin_at = tg
-    state.enemy_id = enemy_id
+    _set_enemy(npc, state, SET_ENEMY_START)
     state.body = state.facts and state.facts.body
     return true
 end
@@ -538,7 +564,8 @@ local function _update_maneuver(npc, state, tg)
         end
         return
     end
-    local enemy = xcombat.resolve_enemy(state.enemy_id)
+    local enemy = _set_enemy(npc, state, SET_ENEMY_DOWN)
+    if not enemy then return end
     if at_debug.is_on() then
         local sight_id = xcombat.get_sight_target(npc)
         if enemy then _check_sight_lost(state, maneuver, sight_id) end
@@ -588,7 +615,8 @@ local function _try_renew_maneuver(npc, enemy, state, tg)
     if xmath.get_flat_dist(facts.npc_pos, level.vertex_position(dest)) <= STUCK_MOVE_SQR then state.renew_refusal = "same_spot" return false end
     local enemy_id = _get_enemy_id(maneuver, state)
     if not _try_add_start(state, maneuver, enemy_id, tg) then state.renew_refusal = "limited" return false end
-    state.enemy_id, state.dest, state.trigger, state.begin_at = enemy_id, dest, trigger, tg
+    _set_enemy(npc, state, SET_ENEMY_RENEW)
+    state.dest, state.trigger, state.begin_at = dest, trigger, tg
     state.sent = xcombat.set_destination(npc, dest)
     state.renew_step = (state.renew_step or 0) + 1
     _trace_renew(npc, state, tg, facts)
@@ -603,9 +631,9 @@ local function _try_stop_maneuver(npc, state, tg)
     if renewing then at_faction.reset_decision_ttl(state.id, maneuver.name, tg) end
     local enemy
     if maneuver and state.maneuver_at then
-        enemy = xcombat.resolve_enemy(state.enemy_id)
+        enemy = _set_enemy(npc, state, SET_ENEMY_DOWN)
         if not enemy then
-            _stop_maneuver(state, tg, "enemy_lost")
+            if enemy == nil then _stop_maneuver(state, tg, "enemy_lost") end
             return
         end
     end
