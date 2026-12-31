@@ -181,6 +181,7 @@ best_enemy_since                the loop                  when that selection la
 is_taken_over, maneuver, dest, enemy_id  at_maneuvers     the takeover flag, open maneuver, destination, committed enemy
 body                            at_maneuvers (takeover)   the body rule's read for the open maneuver, nil for an entry with its own body
 rate_starts                     at_maneuvers (start)      per-maneuver starts inside rate_limit_sec, an xttltable counter
+cover_lvid, turned_at, reload_orders, reload_pending, pickoff_stance, flee_smart_id  at_maneuvers_logic  the maneuvers' own fields: the claimed cover, Counterflank's turn, the reload orders, Pickoff's stance, Flee's camp; release_cover and clear_state clear them
 push_*, pull*                   at_behaviors              the open press and pull windows
 ```
 

@@ -241,13 +241,6 @@ local function _filter_maneuvers(npc, state, facts, maneuvers_trace, tg)
     return wanted
 end
 
-local function _release_cover(state)
-    if state and state.cover_lvid then
-        xcombat.release_cover(state.cover_lvid, state.id)
-        state.cover_lvid = nil
-    end
-end
-
 -- The move selection, the mutant side's twin: filter on his held answers and shuffle the survivors (xmath.shuffle_back).
 -- Then it checks the conditions of up to [at_maneuvers] candidates maneuvers, and the first that picks wins.
 local function _select_maneuver(npc, enemy, state, tg)
@@ -280,7 +273,7 @@ local function _select_maneuver(npc, enemy, state, tg)
     end
     if not picked_vid then return nil end
     if _is_stuck(state, picked_maneuver, picked_trigger, facts.npc_pos) then
-        _release_cover(state)
+        at_maneuvers_logic.release_cover(state)
         return nil
     end
     return picked_maneuver, picked_vid, picked_trigger
@@ -342,11 +335,10 @@ local function _stop_maneuver(state, tg, reason)
     if at_debug.is_on() then _trace_end(state, tg, reason) end
     state.reenters, state.granted_at, state.released_at = nil, nil, nil
     state.target_seen, state.target_at, state.sent = nil, nil, nil
-    state.escape_warned, state.turned_at = nil, nil
+    state.escape_warned = nil
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
     state.renew_step, state.renew_refusal, state.body = nil, nil, nil
-    state.reload_orders, state.reload_pending, state.pickoff_stance, state.flee_smart_id = nil, nil, nil, nil
     _clear_takeover(state)
     state.maneuver = nil
     state.dest = nil
@@ -354,7 +346,7 @@ local function _stop_maneuver(state, tg, reason)
     state.maneuver_at = nil
     state.begin_at = nil
     state.stall_set = false
-    _release_cover(state)
+    at_maneuvers_logic.clear_state(state)
 end
 
 local function _trace_begin(npc, state, fire)
@@ -457,7 +449,7 @@ end
 local function _try_take_over(npc, state, maneuver, dest, tg)
     local enemy_id = _get_enemy_id(maneuver, state)
     if not _try_add_start(state, maneuver, enemy_id, tg) then
-        _release_cover(state)
+        at_maneuvers_logic.release_cover(state)
         return false
     end
     xgraft.apply_takeover_block(npc)
@@ -588,7 +580,7 @@ end
 local function _try_renew_maneuver(npc, enemy, state, tg)
     local maneuver = state.maneuver
     local facts = _read_selection_facts(state, npc, enemy, tg)
-    _release_cover(state)
+    at_maneuvers_logic.release_cover(state)
     local refusal = _find_refusal(maneuver, npc, state, facts, tg)
     if refusal then state.renew_refusal = refusal return false end
     local dest, trigger, stage = _find_maneuver_destination(maneuver, npc, enemy, state, tg, facts)
@@ -776,7 +768,7 @@ function clear_npc(npc, state, why, now)
     end
     if state.maneuver then _stop_maneuver(state, now, why) end
     _clear_takeover(state)
-    _release_cover(state)
+    at_maneuvers_logic.release_cover(state)
 end
 
 --- Toggle-off restore for one record (at_core's option-change sweep): the maneuver when Combat goes off, the hold when Hit reaction hold goes off.

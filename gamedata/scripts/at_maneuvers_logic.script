@@ -182,7 +182,7 @@ local function _find_pickoff_refusal(npc, enemy, state, tg)
 end
 
 -- Counterflank's turn is done once the player is inside his field of view and one update check has passed for X-Ray to register the sight.
--- It writes state.turned_at, the moment the player came into view, and clears it when he leaves it; _stop_maneuver clears it too.
+-- It writes state.turned_at, the moment the player came into view, and clears it when he leaves it; clear_state clears it too.
 local function _has_turned(npc, enemy, state, tg)
     if not xcombat.is_facing(npc, enemy:position(), COUNTERFLANK_TURNED_DEG) then
         state.turned_at = nil
@@ -295,7 +295,7 @@ local function _find_maneuver_cover(npc, state, facts, search_pos)
 end
 
 -- Order the reload of the weapon in his hands while he is not reloading, his rounds are at or under the line and he has spare rounds; on every update.
--- It writes state.reload_orders, the orders sent in the open maneuver, which _stop_maneuver clears.
+-- It writes state.reload_orders, the orders sent in the open maneuver, which clear_state clears.
 local function _try_reload_order(npc, state, line)
     if xcombat.is_reloading(npc) then return false end
     local rounds = xcombat.get_ammo_in_magazine(npc)
@@ -609,7 +609,7 @@ outrange = {
     end,
 }
 
--- Pickoff's stance on the record, one line per change; the one writer of state.pickoff_stance, which _stop_maneuver clears.
+-- Pickoff's stance on the record, one line per change; the one writer of state.pickoff_stance, which clear_state clears.
 local function _set_pickoff_stance(state, stance, decline)
     if stance ~= state.pickoff_stance and at_debug.is_on() then
         at_debug.debug("[CMB] body id=%s maneuver=pickoff stance=%s crouch_ray=%s", show(state.id), string_lower(stance), decline == DECLINE_RAY and "blocked" or decline or "clear")
@@ -697,6 +697,20 @@ function clear_facts(facts)
     facts.faction, facts.kind, facts.enemy_kind, facts.hurt, facts.unarmed = nil, nil, nil, nil, nil
     facts.actor_pos, facts.actor_enemy, facts.threats, facts.destination_lines = nil, nil, nil, nil
     facts.aimer, facts.aimer_dist, facts.rounds, facts.mag, facts.enemy_optimal_m, facts.hit_ms, facts.lvid = nil, nil, nil, nil, nil, nil, nil
+end
+
+--- Give back the cover a maneuver claimed in vanilla's ledger; the logic owns state.cover_lvid, set by _try_claim_cover.
+function release_cover(state)
+    if state and state.cover_lvid then
+        xcombat.release_cover(state.cover_lvid, state.id)
+        state.cover_lvid = nil
+    end
+end
+
+--- Clear the record fields the maneuvers write, when a maneuver stops; a chained step keeps them, since Flee's next step reads its camp.
+function clear_state(state)
+    release_cover(state)
+    state.turned_at, state.reload_orders, state.reload_pending, state.pickoff_stance, state.flee_smart_id = nil, nil, nil, nil, nil
 end
 
 --- The first name in the maneuver's unfit list that holds for him, or nil: the self check of the selection, before his answer is drawn.
