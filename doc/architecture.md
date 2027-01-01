@@ -79,9 +79,9 @@ skill scaling      none, gated by is_participant        the accuracy, aim, visio
   A hook is probed at load, and its feature goes inert with an INACTIVE line when the hook is absent. Hooks below lists each one.
 - One decision model for stalkers and mutants.
 - Emergent, not scripted. Each stalker decides from himself, his enemy and the ground, never from what his squad does, so no maneuver depends on another. Teamwork comes out of many independent decisions, as research on team AI finds it can, and as in a real fight: one man moves while another happens to be firing. The squad may only tilt a chance, never gate a move. Stalkers fight tactically as individuals, not as a scripted infantry unit.
-- Policy here, mechanism in xlibs. An engine call that needs a guard, carries a hidden meaning or needs a probe goes through xcombat or xmonster (`stalker-code.md`, Engine use).
+- Policy here, mechanism in xlibs. An engine call that needs a guard, carries a hidden meaning or needs a probe goes through xcombat or xmonster (`stalker-code-standard.md`, Engine use).
   Where a guarded wrapper exists, the raw call is a defect.
-- Performance first. Only correctness and base gameplay outrank it. The budget is `stalker-code.md`, Performance.
+- Performance first. Only correctness and base gameplay outrank it. The budget is `stalker-code-standard.md`, Performance.
 - Event-driven. Work runs on a scheduled time event or a discrete engine event. A throttle placed after the dispatch of a per-frame carrier is per-frame work.
 - Feed the engine. AT writes engine memory and state, and the engine runs its own combat on what was written.
 
