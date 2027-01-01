@@ -75,9 +75,12 @@ skill scaling      none, gated by is_participant        the accuracy, aim, visio
 
 - Everyone wants to live. Every decision tilts the fight in his favour: it lengthens his time to live, shortens his enemy's, or both.
 - Compose, do not replace. A system attaches by a callback, a function patch, a DLTX overlay, a scheme patch or the takeover. A file override does not ship.
-- Engine first. Where Lua cannot reach a C++ decision point, the hook goes into the demonized build first and the mod consumes it second.
+- Engine first. Where Lua cannot reach a C++ decision point, or reaches it only at a higher cost or fragile, the hook goes into the demonized build first and the mod consumes it second.
+  A feature's policy stays in Lua, and the engine's defaults stay vanilla's.
   A hook is probed at load, and its feature goes inert with an INACTIVE line when the hook is absent. Hooks below lists each one.
 - One decision model for stalkers and mutants.
+- Mutants by capability across the roster. A mutant feature is a kind of capability, such as a leap, a telegraph or a revived dormant state, and it reaches every species whose engine class carries it.
+  A species by capability table records which species carry it, and one species only proves it first.
 - Emergent, not scripted. Each stalker decides from himself, his enemy and the ground, never from what his squad does, so no maneuver depends on another. Teamwork comes out of many independent decisions, as research on team AI finds it can, and as in a real fight: one man moves while another happens to be firing. The squad only tilts a chance, and the stalker's own answer still decides the move. Stalkers fight tactically as individuals, not as a scripted infantry unit.
 - Policy here, mechanism in xlibs. An engine call that needs a guard, carries a hidden meaning or needs a probe goes through xcombat or xmonster (`stalker-code-standard.md`, Engine use).
   Where a guarded wrapper exists, the raw call is a defect.
