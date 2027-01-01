@@ -78,7 +78,7 @@ skill scaling      none, gated by is_participant        the accuracy, aim, visio
 - Engine first. Where Lua cannot reach a C++ decision point, the hook goes into the demonized build first and the mod consumes it second.
   A hook is probed at load, and its feature goes inert with an INACTIVE line when the hook is absent. Hooks below lists each one.
 - One decision model for stalkers and mutants.
-- Emergent, not scripted. Each stalker decides from himself, his enemy and the ground, never from what his squad does, so no maneuver depends on another. Teamwork comes out of many independent decisions, as research on team AI finds it can, and as in a real fight: one man moves while another happens to be firing. The squad may only tilt a chance, never gate a move. Stalkers fight tactically as individuals, not as a scripted infantry unit.
+- Emergent, not scripted. Each stalker decides from himself, his enemy and the ground, never from what his squad does, so no maneuver depends on another. Teamwork comes out of many independent decisions, as research on team AI finds it can, and as in a real fight: one man moves while another happens to be firing. The squad only tilts a chance, and the stalker's own answer still decides the move. Stalkers fight tactically as individuals, not as a scripted infantry unit.
 - Policy here, mechanism in xlibs. An engine call that needs a guard, carries a hidden meaning or needs a probe goes through xcombat or xmonster (`stalker-code-standard.md`, Engine use).
   Where a guarded wrapper exists, the raw call is a defect.
 - Performance first. Only correctness and base gameplay outrank it. The budget is `stalker-code-standard.md`, Performance.
@@ -473,7 +473,7 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 
 Does: cover posture, weapon spacing and the pace to cover on stalkers the engine drives. It is an Observer on two engine asks and one engine event.
 Changes: the body-state answer, the combat-distance band, and the movement type of a crossing to cover.
-Stops: a stalker taken over reaches none of the callbacks.
+Stops: the callbacks skip a stalker taken over.
 
 ```
 npc_on_combat_set_body_state -> _on_combat_body_state (at_conduct.script)
@@ -597,7 +597,7 @@ actor_on_hud_animation_mark, a knife swing -> _find_swing_target, the nearest st
 - The hear callback runs before the store (`CSoundMemoryManager::feel_sound_new`). An empty window table makes the idle cost one check.
 - A walk is below the keep floor always, and a run past a short range. The stamp channel covers those steps in script, without writing the engine's sound memory.
 - Stealth is a vision system. Sound does not touch vision, seen memory or the sight test.
-- Neutral gunfire alert (`danger_neutral_gunfire`) governs the stamp vanilla puts on a stalker whose feet the player's bullet strikes (`xr_danger.npc_on_hear_callback`).
+- Neutral gunfire alert (`danger_neutral_gunfire`) governs the stamp vanilla puts on a stalker within 30 m of the player's bullet impact (`xr_danger.npc_on_hear_callback`).
   The engine drops a neutral's heard shot in the store (`CSoundMemoryManager::add`). `_has_admitted_stamp` in `at_danger.script` admits the stamp for a neutral or friend while the toggle is on.
 - The knife stamp uses `threat_na`, because `threat_danger`'s `bloodsucker_search` animation owns the look. A stalker on the camper job does not reach the action (`xr_camper.script`).
 
@@ -645,6 +645,7 @@ Stamp grades, weakest first:
   The state manager counts a position as reached while the sight carries an animpoint direction (`state_mgr_direction.script`).
 - The active reaction runs one stage-2 give-up band, then a standing watch until the config inertion decays.
 - `_is_squad_engaged` skips it while a squadmate holds a live enemy.
+- X-Ray raises a corpse danger only from sight (`CDangerManager::add`, `danger_manager.cpp`). A squadmate learns of a death when he sees the body.
 - The install adds the monolith sub-scheme's four actions to `state_mgr.combat_action_ids`, and patches four rx_ff members: the friendly-fire freeze (`finalize`), the over-hold (`evaluate`), the blocked-shot lane test (`check_in_los`) and its aim at a boneless enemy (`check_all_in_los`).
 - Distant hits (`danger_hit_bypass`) answers a hit danger past the ignore distance, after the relation, alive and combat-ignore checks.
 - Emission override (`danger_emission_override`): in an emission or a psi storm no stamp counts (`_has_live_stamp`) and Distant hits is off,
@@ -712,7 +713,7 @@ _run_slice_item -> _try_mount: _find_mount_refusal (toggle, participant, xcreatu
 - One mount per pass keeps a second swap off a gun still spawning (`CLevel::ProcessGameEvents`, the spawn antifreeze, `Level.cpp`).
 - The batch walks a snapshot array. The cleanup handlers clear only a stalker already pending, since a nil store to a missing key inserts it (`lj_meta.c`).
 
-The fight effects are the engine's, and AT writes none. A scope tightens a still, aiming stalker's cone (`ai_stalker_fire.cpp`) and keeps the base gun's range (`Weapon.cpp`).
+The engine owns the fight effects, and AT leaves them as they are. A scope tightens a still, aiming stalker's cone (`ai_stalker_fire.cpp`) and keeps the base gun's range (`Weapon.cpp`).
 A silencer shortens the range other NPCs hear him at (`doc/library/anomaly/internals/sound-source-and-emitter.md`). A grenade launcher is visual.
 
 ### Gear
@@ -893,7 +894,7 @@ the run-away relay (xmonster)              Mutant flee                    probed
 - A mutant move: a handler in `at_mutants.script` behind `_filter_moves`, a `[personality_<move>]` row, a `[cooldown]` row and a species envelope in `[moves]`.
   It fires through `xmonster`, stamps its own key and `any_move`, and counts as offensive for the after-hit hold when it attacks the player.
 - An effect provider: `at_effects_resolver.register(effect, fn)` on an existing channel. It walks the NPC once and caches, and stays out of the hit and shot callbacks.
-- A vanilla patch: a function patch at `on_game_start` over the winning script, never a file override. Its fix gets a locked Fixes toggle, a readme line and a changelog line.
+- A vanilla patch: a function patch at `on_game_start` over the winning script, with the file itself left in place. Its fix gets a locked Fixes toggle, a readme line and a changelog line.
 - An engine hook: a demonized PR first, an xlibs wrapper with a probe second, then the consuming feature, inert with an INACTIVE line when the probe fails.
 
 ## Cross-cutting
