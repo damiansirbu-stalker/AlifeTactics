@@ -352,7 +352,7 @@ select (try_maneuver -> _run_selection):
   _is_stuck -> _try_take_over -> _add_stuck_start: spend a start, renew an inertia answer, apply_takeover_block, raise the takeover flag, stamp maneuver, destination, committed enemy
 update (run_maneuver -> _update_maneuver): skip while reloading or in a hit reaction; try_tactical_reload, then execute, which re-applies the maneuver's state
        tactical reload: while he does not see his enemy, the reload order at X-Ray's line (`xcombat.get_reload_threshold` x his magazine), skipped by a stationary or STOW entry and by Reload cover's own near-empty order
-end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the closing speed, then check_end, arrival or the cap; a downed enemy is replaced by `_set_enemy`, and only nobody standing ends it
+end    (run_maneuver -> _try_stop_maneuver): renew an inertia answer, sample the closing speed, then check_end, arrival or the cap; a downed enemy is replaced by `_try_change_enemy`, and only nobody standing ends it
        an inertia step that ends on arrival or the cap -> _try_renew_maneuver: the filter and the walk for this maneuver, a new spot over 2 m away, one more start; renewed, the takeover stays up
 ```
 
@@ -425,7 +425,7 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
   A single order starts no reload about one time in five, and the gate alone stops the repeats: a reloading stalker skips the update, and a full magazine is over the line.
 - Retreat's exposure test is `xcombat.is_concealed` at the floor `xcombat.find_good_cover` picks by. Without concealed cover in reach, retreat takes a clear lane back (`xcombat.find_free_lane`).
 - The committed enemy is the man the maneuver's need is about, so he faces that man and not whoever X-Ray picks between two updates. X-Ray still picks the fight's targets, and AlifeTactics drives only the body.
-  `_set_enemy` is the one writer of `state.enemy_id`, the role of X-Ray's `CEnemyManager::set_enemy`, with one `[CMB] set_enemy` line per change:
+  `_set_enemy` is the one writer of `state.enemy_id`, the role of X-Ray's `CEnemyManager::set_enemy`, with one `[CMB] set_enemy` line per change. `_try_change_enemy`, the role of `CEnemyManager::try_change_enemy`, checks him on each update and end check:
   - start and each renewal: the threat the need found, the player for Counterflank, else X-Ray's target (`_get_enemy_id`);
   - while he stands the committed enemy never changes, so the aim does not switch between men mid-move;
   - once he is dead, offline, released or down wounded: the man the need finds now against X-Ray's standing target, else that target, and the maneuver runs on to its own end;
