@@ -335,7 +335,7 @@ local function _stop_maneuver(state, tg, reason)
     if at_debug.is_on() then _trace_end(state, tg, reason) end
     state.reenters, state.granted_at, state.released_at = nil, nil, nil
     state.target_seen, state.target_at, state.sent = nil, nil, nil
-    state.escape_warned = nil
+    state.escape_warned, state.wait_at = nil, nil
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
     state.renew_step, state.renew_refusal, state.body = nil, nil, nil
@@ -386,18 +386,24 @@ local function _set_enemy(state)
 end
 
 -- CEnemyManager::try_change_enemy's role: his enemy while he stands; dead, gone or wounded, the need's man against X-Ray's standing target, else it.
--- False while X-Ray still names the dead man, nil when nobody stands.
+-- False while X-Ray has not re-picked yet (it still names a fallen man, or none), for one select period at most; nil when nobody stands.
 local function _try_change_enemy(npc, state)
-    local maneuver, from_id = state.maneuver, state.enemy_id
+    local maneuver, from_id, tg = state.maneuver, state.enemy_id, time_global()
     local enemy = xcombat.resolve_enemy(from_id)
-    if enemy and not xcreature.is_wounded(enemy, from_id) then return enemy end
+    if enemy and not xcreature.is_wounded(enemy, from_id) then state.wait_at = nil return enemy end
     if maneuver.is_actor_only then return nil end
     local target = xcombat.get_best_enemy(npc)
     local target_id = target and target:id()
-    if target_id and target_id == from_id and not enemy then return false end
-    if not target_id or xcreature.is_wounded(target, target_id) or (target_id ~= AC_ID and not IsStalker(target)) then return nil end
-    _find_trigger(maneuver, npc, target, state, time_global())
+    local is_repicking = not target_id or target_id == from_id or not target:alive() or xcreature.is_wounded(target, target_id)
+    if is_repicking then
+        state.wait_at = state.wait_at or tg
+        if tg - state.wait_at < SELECT_PERIOD_MS then return false end
+        return nil
+    end
+    if target_id ~= AC_ID and not IsStalker(target) then return nil end
+    _find_trigger(maneuver, npc, target, state, tg)
     state.facts.threat = state.facts.threat or target
+    state.wait_at = nil
     return _set_enemy(state)
 end
 
@@ -412,7 +418,7 @@ local function _start_maneuver(npc)
     end
     state.granted_at = tg
     local enemy = _try_change_enemy(npc, state)
-    if not enemy then _stop_maneuver(state, tg, "enemy_lost") return end
+    if enemy == nil then _stop_maneuver(state, tg, "enemy_lost") return end
     state.sent = xcombat.set_destination(npc, state.dest)
     local fire = maneuver.execute(npc, enemy, state)
     state.fire_seen = fire
@@ -567,8 +573,7 @@ local function _update_maneuver(npc, state, tg)
     local enemy = _try_change_enemy(npc, state)
     if not enemy then return end
     if at_debug.is_on() then
-        local sight_id = xcombat.get_sight_target(npc)
-        if enemy then _check_sight_lost(state, maneuver, sight_id) end
+        _check_sight_lost(state, maneuver, xcombat.get_sight_target(npc))
     end
     at_maneuvers_logic.try_tactical_reload(npc, enemy, state)
     local fire, fire_reason = maneuver.execute(npc, enemy, state)

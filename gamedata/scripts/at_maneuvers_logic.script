@@ -494,12 +494,12 @@ local function _is_exposed_to(npc, facts, threat)
     return not xcombat.is_concealed(facts.lvid, _exposure_dir:set(tp.x - np.x, tp.y - np.y, tp.z - np.z), xcombat.COVER_FLOOR.STRICT)
 end
 
--- The human enemy whose hit landed within the under-fire window and whom he sees; nil for an unseen shooter, a friend, a mutant or an anomaly.
+-- The human enemy whose hit landed within the under-fire window and whom he sees; nil for an unseen or downed shooter, a friend, a mutant or an anomaly.
 local function _find_hit_shooter(npc, state, tg)
     local id = state.hit_by
     if not id or not at_core.has_recent_hit(state, tg, UNDER_FIRE_MS) then return nil end
     local shooter = xcombat.resolve_enemy(id)
-    if not shooter then return nil end
+    if not shooter or xcreature.is_wounded(shooter, id) then return nil end
     local is_enemy = (id == AC_ID and xcreature.is_actor_enemy(npc)) or (IsStalker(shooter) and xcreature.is_enemy(npc, shooter))
     if not is_enemy or not xcombat.can_see(npc, shooter) then return nil end
     return shooter

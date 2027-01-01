@@ -91,6 +91,7 @@ local function _try_extend_hold(hold, npc, enemy, tg, id, label)
     if cfg.combat_ignore_companions and xcreature.is_companion(npc) then return false end
     if tg - hold.since > _hold_cap_ms + VULNERABLE_EXTEND_MS then return false end
     if not hold.vuln and not at_faction.check_decision(id, "liquidate", tg) then return false end
+    if xcreature.is_wounded(enemy, enemy:id()) then return false end
     local vuln, why = at_core.is_enemy_vulnerable(enemy, npc)
     if not vuln then return false end
     if not hold.vuln then

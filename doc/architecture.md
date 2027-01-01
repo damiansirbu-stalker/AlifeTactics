@@ -321,8 +321,8 @@ The page also holds Hit reaction hold (`combat_hit_hold`), a fix for every track
 
 Does: takes over one stalker through the GOAP graft for one committed, time-boxed move, then hands him back.
 Each maneuver of the catalog is a Strategy: an object in `at_maneuvers_logic.script` with up to four operations, and an entry in `at_maneuvers_config.script` with its state as data.
-`at_maneuvers.script` holds the context and never names a maneuver. The two meet only through the catalog entry and the facts the context hands each operation, and each module clears the facts fields it writes.
-The takeover machinery is the context. It runs the selected maneuver through these operations and never names one.
+`at_maneuvers.script` holds the context, and the catalog alone names the maneuvers. The two meet only through the catalog entry and the facts the context hands each operation, and each module clears the facts fields it writes.
+The takeover machinery is the context. It runs the selected maneuver through these operations, whichever the catalog entry is.
 
 ```
 operation          asked                               returns                        whose word
@@ -429,11 +429,12 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
   - start and each renewal: the threat the need found, the player for Counterflank, else X-Ray's target (`_get_enemy_id`);
   - while he stands the committed enemy never changes, so the aim does not switch between men mid-move;
   - once he is dead, offline, released or down wounded: the man the need finds now against X-Ray's standing target, else that target, and the maneuver runs on to its own end;
-  - while X-Ray still names the dead man, until its next enemy update, the update and end checks skip that pass and wait for X-Ray's pick;
-  - nobody standing, X-Ray targeting nobody or only a wounded man: the maneuver ends `enemy_lost`, and the vanilla finisher takes the wounded man.
+  - while X-Ray has not re-picked yet, its target still the fallen man, another dead or downed man, or none (cleared when the lock went offline), the update and end checks skip the pass for at most one select period (`state.wait_at`); X-Ray re-picks at its next enemy update, every 100 to 250 ms;
+  - nobody standing after that wait: the maneuver ends `enemy_lost`, and the vanilla finisher takes a wounded man.
+  Retreat's hit path skips a downed shooter.
   Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`).
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
-- Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which decides none. Flee, weapon down, faces its path.
+- Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which only applies the facing it is given. Flee, weapon down, faces its path.
   Every other entry faces its committed target, firing or not, and Reload cover takes the body rule.
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors, except Pickoff's fixed band of single shots 1.5 to 2 s apart.
@@ -459,7 +460,7 @@ npc_on_combat_set_body_state (xcombat.on_combat_body_state) -> _on_combat_body_s
 - `kill_enemy` requires `InCover` (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::add_actions`), and a re-pick clears it before the exit is proposed.
   Holding the cover keeps the exit unselectable.
 - `commitment_hold_s` caps one continuous refusal. An allowed switch resets it.
-- At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`). It needs an at_core record and refuses a companion while `combat_ignore_companions` is on, one recruited after he came online too.
+- At the cap, Liquidate defers while `at_core.is_enemy_vulnerable` holds (`_try_extend_hold`), never on a downed enemy, whom the vanilla finisher takes. It needs an at_core record and refuses a companion while `combat_ignore_companions` is on, one recruited after he came online too.
   The first deferral reads his liquidate answer before the vulnerability read and spends a compose start. A no or a dry bucket ends the hold.
 - xray sets `UseSuddenness` at every start of the combat planner, a maneuver's hand-back included, keeps it while the enemy does not see him and no group member is in combat,
   and with it on `sudden_attack` is the only open action: a straight walk or run to the enemy's remembered position (`stalker_combat_planner.cpp`, `CStalkerCombatPlanner::initialize`).
