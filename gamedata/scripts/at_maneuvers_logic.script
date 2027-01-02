@@ -1,4 +1,4 @@
---- at_maneuvers_logic: the maneuver strategies - the catalog's seven maneuver objects and the helpers only they call, run by the shell in at_maneuvers
+--- at_maneuvers_logic: the maneuver strategies - the catalog's nine maneuver objects and the helpers only they call, run by the shell in at_maneuvers
 
 local pairs, AC_ID, move, IsStalker = pairs, AC_ID, move, IsStalker
 local math_sqrt, math_min, math_floor, math_deg, math_acos, math_cos, math_rad = math.sqrt, math.min, math.floor, math.deg, math.acos, math.cos, math.rad
@@ -23,6 +23,7 @@ local COUNTERFLANK_ACTOR_DIST_SQR, PICKOFF_TARGETED_DEG, COUNTERFLANK_TURNED_DEG
 local TRIGGER_RELOADING, TRIGGER_NEAR_EMPTY, END_ARRIVED_LOADED = "reloading", "near_empty", "arrived_loaded"
 local TRIGGER_HURT_EXPOSED, TRIGGER_UNARMED_EXPOSED, TRIGGER_HIT_EXPOSED = "hurt_exposed", "unarmed_exposed", "hit_exposed"
 local TRIGGER_HURT, TRIGGER_UNARMED, MANEUVER_FLEE, DECLINE_RAY = "hurt", "unarmed", "flee", "ray"
+local TRIGGER_UNSEEN_HIT, END_SHOOTER_SEEN, END_EMPTY, END_UNSEEN = "unseen_hit", "shooter_seen", "empty", "unseen"
 -- Unit vectors from threats around him that sum shorter than this cancel out, and Flee runs away from the nearest instead.
 local FLEE_CANCEL_SUM = 0.5
 -- A flee target holds no hostile stalkers and no mutants (xsmart.has_creatures).
@@ -156,9 +157,9 @@ local function _find_closest_threat(npc, state, facts, qualify)
     return best, best_dist
 end
 
--- The maneuver declares its member here; the takeover makes him his enemy.
-local function _set_threat(facts, obj, dist)
-    facts.threat, facts.threat_pos, facts.threat_dist = obj, obj:position(), dist
+-- The maneuver declares its member here, at pos when his memory places him, else where he stands; the takeover makes him his enemy.
+local function _set_threat(facts, obj, dist, pos)
+    facts.threat, facts.threat_pos, facts.threat_dist = obj, pos or obj:position(), dist
 end
 
 -- Reserve a cover in vanilla's ledger and keep it for the release; false when another stalker holds it.
@@ -494,14 +495,21 @@ local function _is_exposed_to(npc, facts, threat)
     return not xcombat.is_concealed(facts.lvid, _exposure_dir:set(tp.x - np.x, tp.y - np.y, tp.z - np.z), xcombat.COVER_FLOOR.STRICT)
 end
 
--- The human enemy whose hit landed within the under-fire window and whom he sees; nil for an unseen or downed shooter, a friend, a mutant or an anomaly.
-local function _find_hit_shooter(npc, state, tg)
+-- The standing human enemy whose hit landed within the under-fire window; nil for a downed shooter, a friend, a mutant or an anomaly.
+local function _find_hit_enemy(npc, state, tg)
     local id = state.hit_by
     if not id or not at_core.has_recent_hit(state, tg, UNDER_FIRE_MS) then return nil end
     local shooter = xcombat.resolve_enemy(id)
     if not shooter or xcreature.is_wounded(shooter, id) then return nil end
     local is_enemy = (id == AC_ID and xcreature.is_actor_enemy(npc)) or (IsStalker(shooter) and xcreature.is_enemy(npc, shooter))
-    if not is_enemy or not xcombat.can_see(npc, shooter) then return nil end
+    if not is_enemy then return nil end
+    return shooter
+end
+
+-- Retreat's hit path: the hit enemy he sees.
+local function _find_hit_shooter(npc, state, tg)
+    local shooter = _find_hit_enemy(npc, state, tg)
+    if not shooter or not xcombat.can_see(npc, shooter) then return nil end
     return shooter
 end
 
@@ -555,15 +563,59 @@ retreat = {
     end,
 }
 
+-- One line per change cover destination check; a field reads "-" or -1 until the search reaches it.
+local function _trace_change_cover(state, facts, result, vid)
+    if not at_debug.is_on() then return end
+    local vp = vid and level.vertex_position(vid)
+    _trace_destination(facts,
+        "[CMB] destination maneuver=change_cover id=%s name=%s result=%s cover=%s body=%s shooter=%s seen=n hit_ms=%s dist=%.1f dest_enemy_m=%.1f enemy_optimal_m=%.1f reach_m=%.1f",
+        show(state.id), show(state.name), result, vid and show(vid) or "-", facts.body and facts.body.name or "-", show(facts.threat and facts.threat:id()),
+        show(facts.hit_ms), facts.threat_dist or -1, vp and math_sqrt(xmath.get_flat_dist(vp, facts.threat_pos)) or -1, facts.enemy_optimal_m or -1, facts.reach_m or -1)
+end
+
+-- Change cover's trigger: a hit within the under-fire window from a human enemy he does not see, at the spot his memory gives; another cover clears it.
+change_cover = {
+    evaluate = function(npc, _enemy, state, tg, facts)
+        local shooter = _find_hit_enemy(npc, state, tg)
+        if not shooter or xcombat.can_see(npc, shooter) then return nil end
+        if xcombat.get_unseen_ms(npc, shooter, tg) >= tg then return nil end
+        local tp = xcombat.get_track_pos(npc, shooter, false)
+        facts.hit_ms = tg - state.hit_at
+        _set_threat(facts, shooter, math_sqrt(xmath.get_flat_dist(facts.npc_pos, tp)), tp)
+        return TRIGGER_UNSEEN_HIT
+    end,
+
+    find_destination = function(npc, _enemy, state, _tg, facts)
+        _read_body(npc, state, facts)
+        local vid, result = _find_maneuver_cover(npc, state, facts, nil)
+        _trace_change_cover(state, facts, result, vid)
+        return vid
+    end,
+
+    check_end = function(npc, enemy, _state, _tg)
+        if enemy and xcombat.can_see(npc, enemy) then return END_SHOOTER_SEEN end
+        return nil
+    end,
+}
+
+-- The weapon kind the too-close read compares against, set by _find_too_close_threat before its walk (the walk is synchronous, one NPC at a time).
+local _close_kind
+local function _is_too_close(_member, dist)
+    return xcombat.get_range_band(dist, _close_kind) == RANGE_TOO_CLOSE
+end
+
+-- The closest threat inside his weapon minimum, with its distance; Kite and Full auto share the moment.
+local function _find_too_close_threat(npc, state, facts)
+    _close_kind = _get_own_kind(npc, facts)
+    return _find_closest_threat(npc, state, facts, _is_too_close)
+end
+
 kite = {
     evaluate = function(npc, _enemy, state, _tg, facts)
-        local kind = _get_own_kind(npc, facts)
-        local member, member_dist = _find_closest_threat(npc, state, facts, function(_member, dist)
-            return xcombat.get_range_band(dist, kind) == RANGE_TOO_CLOSE
-        end)
+        local member, member_dist = _find_too_close_threat(npc, state, facts)
         if not member then return nil end
         _set_threat(facts, member, member_dist)
-        return "too_close"
+        return RANGE_TOO_CLOSE
     end,
 
     find_destination = function(npc, _enemy, state, _tg, facts)
@@ -606,6 +658,33 @@ outrange = {
         end
         _trace_back_lane(state, facts, "outrange", goal_m, vp, "cover")
         return vid
+    end,
+}
+
+-- Full auto's trigger: a seen enemy inside his minimum, an automatic, more rounds than X-Ray's longest close burst; an empty magazine ends it.
+full_auto = {
+    evaluate = function(npc, _enemy, state, _tg, facts)
+        local member, member_dist = _find_too_close_threat(npc, state, facts)
+        if not member or not xcombat.can_see(npc, member) or not xcombat.is_automatic(npc, npc:active_item()) then return nil end
+        local rounds = xcombat.get_ammo_in_magazine(npc)
+        local _, max_burst = xcombat.get_fire_queue(facts.kind, "close")
+        if not rounds or rounds <= max_burst then return nil end
+        facts.rounds, facts.max_burst = rounds, max_burst
+        _set_threat(facts, member, member_dist)
+        return RANGE_TOO_CLOSE
+    end,
+
+    find_destination = function(npc, _enemy, state, _tg, facts)
+        if at_debug.is_on() then _trace_destination(facts, "[CMB] destination maneuver=full_auto id=%s name=%s dist=%.1f rounds=%s max_burst=%s result=plant",
+            show(state.id), show(state.name), facts.threat_dist or -1, show(facts.rounds), show(facts.max_burst)) end
+        return npc:level_vertex_id()
+    end,
+
+    check_end = function(npc, enemy, _state, _tg)
+        local rounds = xcombat.get_ammo_in_magazine(npc)
+        if not rounds or rounds == 0 or not xcombat.is_automatic(npc, npc:active_item()) then return END_EMPTY end
+        if not enemy or not xcombat.can_see(npc, enemy) then return END_UNSEEN end
+        return nil
     end,
 }
 
@@ -697,6 +776,7 @@ function clear_facts(facts)
     facts.faction, facts.kind, facts.enemy_kind, facts.hurt, facts.unarmed = nil, nil, nil, nil, nil
     facts.actor_pos, facts.actor_enemy, facts.threats, facts.destination_lines = nil, nil, nil, nil
     facts.aimer, facts.aimer_dist, facts.rounds, facts.mag, facts.enemy_optimal_m, facts.hit_ms, facts.lvid = nil, nil, nil, nil, nil, nil, nil
+    facts.max_burst = nil
 end
 
 --- Give back the cover a maneuver claimed in vanilla's ledger; the logic owns state.cover_lvid, set by _try_claim_cover.

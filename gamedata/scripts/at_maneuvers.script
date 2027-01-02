@@ -17,7 +17,7 @@ local QUEUE_KINDS = { "w_pistol", "w_shotgun", "w_rifle", "w_smg", "w_sniper" }
 local STUCK_MOVE_M   = 2
 local STUCK_MOVE_SQR = STUCK_MOVE_M * STUCK_MOVE_M
 local STAGE_PICKED = "picked"
-local MANEUVER_PICKOFF, ENDS_ON_ARRIVAL = "pickoff", "arrival"
+local MANEUVER_PICKOFF, MANEUVER_FULL_AUTO, ENDS_ON_ARRIVAL = "pickoff", "full_auto", "arrival"
 local END_ARRIVED, END_CAP = "arrived", "cap"
 
 local SELECT_PERIOD_MS, UPDATE_PERIOD_MS, END_PERIOD_MS, HIT_FIGHT_MS, SAMPLE_MAX_AGE_MS, MANEUVER_CAP_MS
@@ -33,11 +33,20 @@ local SELECT_PHASE, UPDATE_PHASE, END_PHASE
 local CATALOG = {}
 local SPEC
 
+-- Full auto's burst is every round left with no pause, read on each query, and the Discipline factors leave it whole.
+local function _compute_dump_params(npc)
+    local rounds = xcombat.get_ammo_in_magazine(npc)
+    return { (rounds and rounds > 0) and rounds or 1, 0, 0 }
+end
+
 local function _compute_queue_params(npc, st, override)
     local state = npc and at_core.get_combat_record(npc:id())
     if state and state.maneuver then
         local band
-        if state.maneuver.name == MANEUVER_PICKOFF then
+        local name = state.maneuver.name
+        if name == MANEUVER_FULL_AUTO then
+            override = _compute_dump_params(npc)
+        elseif name == MANEUVER_PICKOFF then
             band = _pickoff_band
         else
             local kind = xcombat.get_weapon_kind(npc)
@@ -55,9 +64,9 @@ local function _compute_queue_params(npc, st, override)
         end
         if at_debug.is_on() then
             at_debug.debug("[QUE] id=%d maneuver=%s size=%s interval=%s",
-                npc:id(), state.maneuver.name,
-                band and tostring(override[1]) or "vanilla",
-                band and tostring(override[2]) or "vanilla")
+                npc:id(), name,
+                (band or name == MANEUVER_FULL_AUTO) and tostring(override[1]) or "vanilla",
+                (band or name == MANEUVER_FULL_AUTO) and tostring(override[2]) or "vanilla")
         end
     end
     return _orig_get_queue_params(npc, st, override)
@@ -746,6 +755,8 @@ local function _load_config()
         kite          = at_maneuvers_logic.kite,
         outrange      = at_maneuvers_logic.outrange,
         pickoff       = at_maneuvers_logic.pickoff,
+        change_cover  = at_maneuvers_logic.change_cover,
+        full_auto     = at_maneuvers_logic.full_auto,
         execute_state = execute_state,
     }, read_int, MANEUVER_CAP_MS)
     CATALOG = {}

@@ -380,6 +380,10 @@ outrange      the enemy outranged him: inside the enemy's     concealed cover pa
                                                               or as fast as his backward walk
 pickoff       stalled, and he outranges the enemy             holds, crouched while Conduct's      single; STILL  the safe shot gone: unseen, under fire,
                                                               crouch-eye ray is clear                             aimed at (`_is_aimed_at`), or back in the enemy's reach
+change_cover  hit within 2 s by a human enemy he does not     good cover in reach, else any;       body rule      arrival, the shooter seen, or the cap
+              see, placed where his memory puts him           the cover search toward that spot
+full_auto     a seen threat too_close, an automatic, more     holds                                all rounds;    the magazine empty, the threat unseen,
+              rounds left than X-Ray's longest close burst                                         STILL          or the cap
 ```
 
 Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is the one safety cap for all of them.
@@ -392,7 +396,7 @@ Every moving maneuver searches only what he can reach, since a destination cut s
 - The share is `reach_straight_frac` 0.9 for a lane checked straight by a ray, and `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend.
 - Retreat's radii and lane are held inside the reach (`_compute_radius`), and the cover search's radius is the reach. Flee is outside the rule until its redesign.
 
-The cover search, `_find_maneuver_cover`, is one meaning of cover for the maneuvers that move to cover, Reload cover today:
+The cover search, `_find_maneuver_cover`, is one meaning of cover for the maneuvers that move to cover, Reload cover and Change cover today:
 - `xcombat.find_good_cover`, else `xcombat.find_any_cover`, toward the threat, inside his reach; no cover, no start.
 - Any direction, but never nearer the threat than the smaller of his distance and the threat weapon's optimal range (`give_ground`).
 - `max_dist` is the threat's distance to the search centre plus the reach, since the finders otherwise cut covers past 30 m from the threat.
@@ -438,9 +442,9 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
   Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`).
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
 - Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which only applies the facing it is given. Flee, weapon down, faces its path.
-  Every other entry faces its committed target, firing or not, and Reload cover takes the body rule.
+  Every other entry faces its committed target, firing or not, and Reload cover, Retreat and Change cover take the body rule.
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
-- The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors, except Pickoff's fixed band of single shots 1.5 to 2 s apart.
+- The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors, except Pickoff's fixed band of single shots 1.5 to 2 s apart and Full auto's burst of every round left with no pause.
   A stalker outside a maneuver passes through unchanged.
 - The stuck guard (`_is_stuck`) refuses a start that repeats the last one in place: the same trigger, within 2 m, `stuck_limit` times. Only a start counts (`_add_stuck_start`), so a maneuver the budget refuses counts nothing. It skips a maneuver whose entry says `is_stationary` (counterflank, pickoff), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
 

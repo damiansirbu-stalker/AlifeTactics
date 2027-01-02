@@ -3,23 +3,9 @@
 -- The unfit list of a maneuver that needs a gun: a stalker with no rifle and no pistol in his slots is refused it.
 local ARMED = { "unarmed" }
 
---- Build the catalog over the maneuver objects, the LTX reader and the one safety cap at_maneuvers passes in.
-function get_catalog(fn, read_int, cap_ms)
+-- The maneuvers that take him somewhere, each to a destination its find_destination picks.
+local function _get_moving_entries(fn, read_int, cap_ms)
     return {
-        {
-            name                = "counterflank",
-            toggle              = "maneuver_counterflank",
-            is_actor_only       = true,
-            is_stationary       = true,
-            has_trigger_recheck = false,
-            unfit               = ARMED,
-            evaluate            = fn.counterflank.evaluate,
-            find_destination    = fn.counterflank.find_destination,
-            execute             = fn.execute_state,
-            check_end           = fn.counterflank.check_end,
-            fire                = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL, facing = xcombat.FACE_ENEMY,
-            timeout             = cap_ms,
-        },
         {
             name                = "reload_cover",
             toggle              = "maneuver_reload_cover",
@@ -78,6 +64,37 @@ function get_catalog(fn, read_int, cap_ms)
             timeout             = cap_ms,
         },
         {
+            name                = "change_cover",
+            toggle              = "maneuver_change_cover",
+            evaluate            = fn.change_cover.evaluate,
+            find_destination    = fn.change_cover.find_destination,
+            execute             = fn.execute_state,
+            check_end           = fn.change_cover.check_end,
+            fire                = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN, facing = xcombat.FACE_ENEMY,
+            ends_on             = "arrival",
+            timeout             = cap_ms,
+        },
+    }
+end
+
+-- The maneuvers that hold his spot (is_stationary), so the stuck guard skips them.
+local function _get_standing_entries(fn, cap_ms)
+    return {
+        {
+            name                = "counterflank",
+            toggle              = "maneuver_counterflank",
+            is_actor_only       = true,
+            is_stationary       = true,
+            has_trigger_recheck = false,
+            unfit               = ARMED,
+            evaluate            = fn.counterflank.evaluate,
+            find_destination    = fn.counterflank.find_destination,
+            execute             = fn.execute_state,
+            check_end           = fn.counterflank.check_end,
+            fire                = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL, facing = xcombat.FACE_ENEMY,
+            timeout             = cap_ms,
+        },
+        {
             name                = "pickoff",
             toggle              = "maneuver_pickoff",
             is_stationary       = true,
@@ -90,5 +107,25 @@ function get_catalog(fn, read_int, cap_ms)
             fire                = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL, facing = xcombat.FACE_ENEMY,
             timeout             = cap_ms,
         },
+        {
+            name                = "full_auto",
+            toggle              = "maneuver_full_auto",
+            is_stationary       = true,
+            has_trigger_recheck = false,
+            evaluate            = fn.full_auto.evaluate,
+            find_destination    = fn.full_auto.find_destination,
+            execute             = fn.execute_state,
+            check_end           = fn.full_auto.check_end,
+            fire                = xcombat.FIRE, posture = xcombat.STAND, movement = xcombat.STILL, facing = xcombat.FACE_ENEMY,
+            timeout             = cap_ms,
+        },
     }
+end
+
+--- Build the catalog over the maneuver objects, the LTX reader and the one safety cap at_maneuvers passes in: the moving entries, then the standing ones.
+function get_catalog(fn, read_int, cap_ms)
+    local catalog = _get_moving_entries(fn, read_int, cap_ms)
+    local standing = _get_standing_entries(fn, cap_ms)
+    for i = 1, #standing do catalog[#catalog + 1] = standing[i] end
+    return catalog
 end
