@@ -333,11 +333,12 @@ local function _trace_end(state, tg, reason)
     if maneuver and maneuver.has_trigger_recheck ~= false and state.trigger and enemy then
         trigger_cleared = _find_trigger(maneuver, npc, enemy, state, tg) == nil
     end
-    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms trigger_cleared=%s reenters=%d steps=%d renew=%s %s %s %s",
+    at_debug.debug("[CMB] end id=%s name=%s maneuver=%s reason=%s dur=%dms trigger_cleared=%s reenters=%d steps=%d renew=%s %s %s %s %s",
         show(state.id), show(state.name), show(maneuver and maneuver.name), show(reason),
         math_floor(tg - (state.begin_at or tg)), _format_cleared_label(maneuver, trigger_cleared), state.reenters or 0,
         (state.renew_step or 0) + 1, state.renew_refusal or "-", _format_arrival(npc, enemy, state, tg),
-        _format_exposure(npc, enemy, state, trigger_cleared), npc and at_debug.format_body(npc) or "-")
+        _format_exposure(npc, enemy, state, trigger_cleared), npc and maneuver and maneuver.format_end and maneuver.format_end(npc, enemy, state) or "-",
+        npc and at_debug.format_body(npc) or "-")
 end
 
 local function _stop_maneuver(state, tg, reason)
@@ -347,7 +348,7 @@ local function _stop_maneuver(state, tg, reason)
     state.escape_warned, state.wait_at = nil, nil
     state.sight_warned, state.sight_lost_count = nil, nil
     state.fire_seen = nil
-    state.renew_step, state.renew_refusal, state.body = nil, nil, nil
+    state.renew_step, state.renew_refusal, state.body, state.face_id = nil, nil, nil, nil
     _clear_takeover(state)
     state.maneuver = nil
     state.dest = nil
@@ -500,7 +501,9 @@ local function _try_take_over(npc, state, maneuver, dest, tg)
     state.maneuver_at = nil
     state.begin_at = tg
     _set_enemy(state)
-    state.body = state.facts and state.facts.body
+    local facts = state.facts
+    state.body = facts and facts.body
+    state.face_id = state.body and state.body.facing == xcombat.FACE_ENEMY and facts.aimer and facts.aimer:id() or nil
     return true
 end
 
@@ -562,6 +565,14 @@ local function _trace_fire(state, maneuver, fire, fire_reason, tg)
     state.fire_seen = fire
 end
 
+-- The man the body rule's first case faces, the one who aimed at him at the pick, while he stands; nil once he is dead, gone or down.
+local function _get_face_target(state)
+    local face = xcombat.resolve_enemy(state.face_id)
+    if face and not xcreature.is_wounded(face, state.face_id) then return face end
+    state.face_id = nil
+    return nil
+end
+
 local function _update_maneuver(npc, state, tg)
     local maneuver = state.maneuver
     if not maneuver or not state.maneuver_at then return end
@@ -584,7 +595,7 @@ local function _update_maneuver(npc, state, tg)
     if at_debug.is_on() then
         _check_sight_lost(state, maneuver, xcombat.get_sight_target(npc))
     end
-    at_maneuvers_logic.try_tactical_reload(npc, enemy, state)
+    at_maneuvers_logic.try_tactical_reload(npc, state.face_id and _get_face_target(state) or enemy, state)
     local fire, fire_reason = maneuver.execute(npc, enemy, state)
     if not at_debug.is_on() then return end
     _trace_fire(state, maneuver, fire, fire_reason, tg)
@@ -757,6 +768,9 @@ local function _load_config()
         pickoff       = at_maneuvers_logic.pickoff,
         change_cover  = at_maneuvers_logic.change_cover,
         full_auto     = at_maneuvers_logic.full_auto,
+        fighting_flank = at_maneuvers_logic.fighting_flank,
+        stealth_flank = at_maneuvers_logic.stealth_flank,
+        assault       = at_maneuvers_logic.assault,
         execute_state = execute_state,
     }, read_int, MANEUVER_CAP_MS)
     CATALOG = {}
@@ -779,10 +793,12 @@ local function _on_first_update()
 end
 
 --- Apply the open maneuver's body to him: the one the body rule read at the pick, else the entry's own; posture, when given, overrides it.
+--- The body rule's first case faces and fires at the man who aimed at him, else the committed enemy.
 function execute_state(npc, enemy, state, posture)
     local body = state.body or state.maneuver
+    local target = state.face_id and _get_face_target(state) or enemy
     return xcombat.set_combat(npc, {
-        fire = body.fire, posture = posture or body.posture, movement = body.movement, facing = body.facing, enemy = enemy,
+        fire = body.fire, posture = posture or body.posture, movement = body.movement, facing = body.facing, enemy = target,
     })
 end
 

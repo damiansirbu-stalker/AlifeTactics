@@ -2,8 +2,10 @@
 
 -- The unfit list of a maneuver that needs a gun: a stalker with no rifle and no pistol in his slots is refused it.
 local ARMED = { "unarmed" }
+-- The unfit list of a maneuver that carries him toward the enemy: refused unarmed, and refused hurt.
+local ARMED_UNHURT = { "unarmed", "hurt" }
 
--- The maneuvers that take him somewhere, each to a destination its find_destination picks.
+-- The maneuvers that take him back or to cover, each to a destination its find_destination picks.
 local function _get_moving_entries(fn, read_int, cap_ms)
     return {
         {
@@ -77,6 +79,55 @@ local function _get_moving_entries(fn, read_int, cap_ms)
     }
 end
 
+-- The maneuvers that carry him toward or around the enemy, cover to cover; a hurt man is refused them.
+local function _get_advance_entries(fn, cap_ms)
+    return {
+        {
+            name                = "fighting_flank",
+            toggle              = "maneuver_fighting_flank",
+            has_inertia         = true,
+            has_trigger_recheck = false,
+            unfit               = ARMED_UNHURT,
+            evaluate            = fn.fighting_flank.evaluate,
+            find_destination    = fn.fighting_flank.find_destination,
+            execute             = fn.execute_state,
+            format_end          = fn.fighting_flank.format_end,
+            fire                = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN, facing = xcombat.FACE_ENEMY,
+            ends_on             = "arrival",
+            timeout             = cap_ms,
+        },
+        {
+            name                = "stealth_flank",
+            toggle              = "maneuver_stealth_flank",
+            has_inertia         = true,
+            has_trigger_recheck = false,
+            unfit               = ARMED_UNHURT,
+            evaluate            = fn.stealth_flank.evaluate,
+            find_destination    = fn.stealth_flank.find_destination,
+            execute             = fn.execute_state,
+            check_end           = fn.stealth_flank.check_end,
+            format_end          = fn.stealth_flank.format_end,
+            fire                = xcombat.READY, posture = xcombat.CROUCH, movement = xcombat.WALK, facing = xcombat.FACE_ENEMY,
+            ends_on             = "arrival",
+            timeout             = cap_ms,
+        },
+        {
+            name                = "assault",
+            toggle              = "maneuver_assault",
+            has_inertia         = true,
+            has_trigger_recheck = false,
+            unfit               = ARMED_UNHURT,
+            evaluate            = fn.assault.evaluate,
+            find_destination    = fn.assault.find_destination,
+            execute             = fn.execute_state,
+            format_end          = fn.assault.format_end,
+            fire                = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN, facing = xcombat.FACE_ENEMY,
+            ends_on             = "arrival",
+            timeout             = cap_ms,
+        },
+    }
+end
+
 -- The maneuvers that hold his spot (is_stationary), so the stuck guard skips them.
 local function _get_standing_entries(fn, cap_ms)
     return {
@@ -122,10 +173,13 @@ local function _get_standing_entries(fn, cap_ms)
     }
 end
 
---- Build the catalog over the maneuver objects, the LTX reader and the one safety cap at_maneuvers passes in: the moving entries, then the standing ones.
+--- Build the catalog over the maneuver objects, the LTX reader and the one safety cap at_maneuvers passes in: the moving, advancing and standing entries.
 function get_catalog(fn, read_int, cap_ms)
     local catalog = _get_moving_entries(fn, read_int, cap_ms)
-    local standing = _get_standing_entries(fn, cap_ms)
-    for i = 1, #standing do catalog[#catalog + 1] = standing[i] end
+    local groups = { _get_advance_entries(fn, cap_ms), _get_standing_entries(fn, cap_ms) }
+    for g = 1, #groups do
+        local group = groups[g]
+        for i = 1, #group do catalog[#catalog + 1] = group[i] end
+    end
     return catalog
 end

@@ -25,7 +25,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - Body rule: how a named maneuver moves him, read once at its pick and kept to its end (`state.body`). Aimed at by a gun, he faces that man, walks and fires;
   aimed at by nobody, he runs facing his path, weapon up. Aimed at is `_is_aimed_at`: a gun in the man's hands, not a knife, and he in its cone with a clear line.
 - Answer: an individual's yes or no for one move, drawn on Intelligence x Personality at the move's first ask and held for its window, `[decision] ttl_ms`: 15 s for a stalker, 10 s for a mutant.
-- Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee). A step that ends on arrival or the cap with its trigger still holding renews in place, with no hand-back between steps. Distinct from Anomaly's danger inertion.
+- Inertia: a maneuver with `has_inertia` renews its live yes while it runs, so its yes lapses one window after its last running moment (Kite, Outrange, Flee, the flanks, Assault). A step that ends on arrival or the cap with its trigger still holding renews in place, with no hand-back between steps. Distinct from Anomaly's danger inertion.
 - Intelligence: `(base + per-rank x rank) / 100`, capped, the first factor of every answer.
 - Personality: the faction's or species' chance for a move, the second factor.
 - Panic: flee, drawn on 1 - Intelligence. A dull individual flees more.
@@ -37,7 +37,7 @@ It builds on xlibs, which owns every engine call that needs a guard, and on engi
 - `state.is_taken_over`: the takeover flag, the planner world property 188347, true while taken over.
 - Gate radius: `gate_radius_m` around the player, read by `at_core.is_in_gate`. Maneuvers, Push, Pull and the mutant beat run inside it.
 - Refusal: `_find_<action>_refusal`, the business gate, nil or the reason it refuses. `_can_<action>` is its engine-state part.
-- Maneuver filter: the table reads before a maneuver walk, then the self check (`unfit` in the entry: no rifle and no pistol in his slots), then his answer drawn last, so a maneuver filtered earlier draws nothing.
+- Maneuver filter: the table reads before a maneuver walk, then the self check (`unfit` in the entry: no rifle and no pistol in his slots, or hurt for the moves toward the enemy), then his answer drawn last, so a maneuver filtered earlier draws nothing.
   The scope drops Counterflank in a fight with the player and every other maneuver past the gate radius.
 - Liquidate: Commitment's deferral, a stalker who keeps firing past the hold cap while his enemy stays vulnerable.
 - Start: one begin of an action that spends from the start budget.
@@ -323,7 +323,7 @@ The page also holds Hit reaction hold (`combat_hit_hold`), a fix for every track
 ### Maneuvers
 
 Does: takes over one stalker through the GOAP graft for one committed, time-boxed move, then hands him back.
-Each maneuver of the catalog is a Strategy: an object in `at_maneuvers_logic.script` with up to four operations, and an entry in `at_maneuvers_config.script` with its state as data.
+Each maneuver of the catalog is a Strategy: an object in `at_maneuvers_logic.script` with up to five operations, and an entry in `at_maneuvers_config.script` with its state as data.
 `at_maneuvers.script` holds the context, and the catalog alone names the maneuvers. The two meet only through the catalog entry and the facts the context hands each operation, and each module clears the facts fields it writes.
 The takeover machinery is the context. It runs the selected maneuver through these operations, whichever the catalog entry is.
 
@@ -333,6 +333,7 @@ evaluate           in the selection                    the trigger's name, or ni
 find_destination   right after its evaluate held       a level vertex, or nil         ours; X-Ray says dest
 execute            every update phase while open       the applied fire and its reason  X-Ray: an action's execute
 check_end          every end check while open          a reason, or nil               ours; X-Ray has no such hook
+format_end         the end line, when tracing          fields of the maneuver's result  ours, a trace only
 ```
 
 - `evaluate` and `find_destination` take `(npc, enemy, state, tg, facts)`, and `execute` takes `(npc, enemy, state)`, its body read from the record, and `check_end` takes `(npc, enemy, state, tg)`.
@@ -384,6 +385,14 @@ change_cover  hit within 2 s by a human enemy he does not     good cover in reac
               see, placed where his memory puts him           the cover search toward that spot
 full_auto     a seen threat too_close, an automatic, more     holds                                all rounds;    the magazine empty, the threat unseen,
               rounds left than X-Ray's longest close burst                                         STILL          or the cap
+fighting_flank a static fight, the enemy inside his range,    a point half his reach across the    body rule      arrival or the cap; the end line reads
+              perceived him within hit_fight_ms, his spot     line on the enemy's unwatched side,                 whether the enemy's spot still hides
+              covered toward him, on the navmesh              the cover search there                             him (enemy_covered_here)
+stealth_flank the enemy has not perceived him for             the same point and cover search,     READY; CROUCH  arrival, the enemy perceives him, or the
+              hit_fight_ms, he perceived the enemy within     at his crouched reach                WALK           cap; enemy_covered_here on the end line
+              X-Ray's blind-fire window, the rest as above
+assault       the enemy he tracks past his own effective      a point half his reach toward the    body rule      arrival or the cap; the end line reads
+              range, no hit on him within 2 s                 enemy, the cover search there                       whether he stands in his range (in_range)
 ```
 
 Every maneuver ends when its condition ends, and `maneuver_max_ms` (8 s) is the one safety cap for all of them.
@@ -396,8 +405,8 @@ Every moving maneuver searches only what he can reach, since a destination cut s
 - The share is `reach_straight_frac` 0.9 for a lane checked straight by a ray, and `reach_path_frac` 0.7 for an X-Ray path to a cover, which may bend.
 - Retreat's radii and lane are held inside the reach (`_compute_radius`), and the cover search's radius is the reach. Flee is outside the rule until its redesign.
 
-The cover search, `_find_maneuver_cover`, is one meaning of cover for the maneuvers that move to cover, Reload cover and Change cover today:
-- `xcombat.find_good_cover`, else `xcombat.find_any_cover`, toward the threat, inside his reach; no cover, no start.
+The cover search, `_find_maneuver_cover`, is one meaning of cover for the maneuvers that move to cover, Reload cover, Change cover, the flanks and Assault:
+- `xcombat.find_good_cover`, else `xcombat.find_any_cover`, toward the threat, inside his reach, or inside half of it around the point of a flank or an Assault; no cover, no start.
 - Any direction, but never nearer the threat than the smaller of his distance and the threat weapon's optimal range (`give_ground`).
 - `max_dist` is the threat's distance to the search centre plus the reach, since the finders otherwise cut covers past 30 m from the threat.
 
@@ -442,11 +451,41 @@ run_maneuver -> _try_stop_maneuver: reload_cover.check_end at the cover, not rel
   Counterflank's end alone reads the enemy X-Ray holds now (`_get_xray_enemy_id`).
 - Fire intent goes through `xcombat.set_combat`. A reloading weapon degrades it to READY, because a fire goal mid-reload cancels the engine reload.
 - Each catalog entry names its facing, and `execute_state` passes it, or the body rule's, to `xcombat.set_combat`, which only applies the facing it is given. Flee, weapon down, faces its path.
-  Every other entry faces its committed target, firing or not, and Reload cover, Retreat and Change cover take the body rule.
+  Every other entry faces its committed target, firing or not, and the entries the body rule names take its body.
   An entry without a facing is dropped at load with one warn line, since `set_combat` refuses a call without one.
+
+The body rule sets how a named maneuver moves him. Damian names its entries one by one, and every other entry keeps its own fixed body.
+It is read once at the pick (`_read_body`) and kept to the end, a renewed step included.
+
+```
+takers   Reload cover, Retreat, Change cover, Fighting flank, Assault
+case 1   a man aims at him, from any distance     faces that man, walks, fires          BODY_FACE, the aimer kept as state.face_id
+case 2   nobody aims at him                       runs facing his path, weapon up       BODY_PATH
+case 3   no enemy can reach him                   the Out-of-range run, long gun slung   ruled, no taker
+aimed    _is_aimed_at: a gun, not a knife, facing him inside pickoff_targeted_deg, a clear line
+facing   execute_state faces and fires at state.face_id while he stands, else at the committed enemy
+```
+
+- The man of case 1 can be another than the committed enemy the need is about: Change cover's need is an unseen shooter, and he faces the man who aims at him.
+- An unarmed man on Retreat always takes case 2, since he has nothing to answer with.
+- The maneuvers that carry him toward or around the enemy, the two flanks and Assault, refuse an unarmed or a hurt man in the filter (`unfit`).
+- The flanks' side is the one the enemy does not face (`xcombat.get_facing`); head-on, inside the aimed-at cone, his squad place picks it (`xcombat.get_squad_ordinal`).
+- Their reach is the body's pace, so Stealth flank's crouched walk reads the crouched keys; an entry may add fields to its end line (`format_end`).
+
+Inertia keeps a maneuver going while its need keeps coming back, Kite, Outrange, Flee, Fighting flank, Stealth flank and Assault (`has_inertia`).
+Fighting flank's need needs a static fight again, so its next step is a new start on the same held yes; Kite, Stealth flank and Assault renew in place while their trigger holds.
+
+```
+answer   every start and every end check restarts the held answer's window (at_faction.reset_decision_ttl); the yes lapses one window after the last running moment, 15 s
+renewal  a step that ends on arrival or the cap with its trigger holding renews in place (_try_renew_maneuver)
+         the filter and the walk for this maneuver alone, a new spot over 2 m away, one start from the budget and the rate limit
+hold     the takeover stays up, with no hand-back between steps; the first step's body and the man it faces go on,
+         and the committed enemy is the threat the renewal found (_set_enemy)
+```
+
 - The burst shape patches `state_mgr_weapon.get_queue_params` (`_compute_queue_params`): size and pause rolled per query inside the engine's per-weapon band, times the Discipline factors, except Pickoff's fixed band of single shots 1.5 to 2 s apart and Full auto's burst of every round left with no pause.
   A stalker outside a maneuver passes through unchanged.
-- The stuck guard (`_is_stuck`) refuses a start that repeats the last one in place: the same trigger, within 2 m, `stuck_limit` times. Only a start counts (`_add_stuck_start`), so a maneuver the budget refuses counts nothing. It skips a maneuver whose entry says `is_stationary` (counterflank, pickoff), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
+- The stuck guard (`_is_stuck`) refuses a start that repeats the last one in place: the same trigger, within 2 m, `stuck_limit` times. Only a start counts (`_add_stuck_start`), so a maneuver the budget refuses counts nothing. It skips a maneuver whose entry says `is_stationary` (Counterflank, Pickoff, Full auto), since standing in place is what it does. The rate limit (`_is_rate_limited`) refuses a maneuver a stalker started too often, wherever he stands.
 
 ### Commitment
 
@@ -571,7 +610,7 @@ A state_mgr fire state reaches the object handler with explicit parameters. Mane
 
 ### Range
 
-A placeholder page with no code. Its subject is the engine's fixed NPC fire range cap.
+A placeholder page with no code. No engine NPC fire range cap exists: a weapon's fire_distance is its bullet range, past every effective range, and sight is the real limit (t315 grooming).
 
 ## Perception
 

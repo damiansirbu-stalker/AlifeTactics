@@ -1,7 +1,7 @@
---- at_maneuvers_logic: the maneuver strategies - the catalog's nine maneuver objects and the helpers only they call, run by the shell in at_maneuvers
+--- at_maneuvers_logic: the maneuver strategies - the catalog's twelve maneuver objects and the helpers only they call, run by the shell in at_maneuvers
 
 local pairs, AC_ID, move, IsStalker = pairs, AC_ID, move, IsStalker
-local math_sqrt, math_min, math_floor, math_deg, math_acos, math_cos, math_rad = math.sqrt, math.min, math.floor, math.deg, math.acos, math.cos, math.rad
+local math_sqrt, math_min, math_floor, math_deg, math_acos, math_cos, math_rad, math_sin = math.sqrt, math.min, math.floor, math.deg, math.acos, math.cos, math.rad, math.sin
 local vector, string_format, string_lower = vector, string.format, string.lower
 
 local cfg = at_mcm.cfg
@@ -15,7 +15,7 @@ local RANGE_TOO_CLOSE, RANGE_OUTRANGED, RANGE_OUTRANGING = "too_close", "outrang
 local KITE_REFUSED     = { [RANGE_TOO_CLOSE] = true }
 local OUTRANGE_REFUSED = { [RANGE_TOO_CLOSE] = true, [RANGE_OUTRANGED] = true }
 
-local UPDATE_PERIOD_MS, HURT_FRAC, UNDER_FIRE_MS, RELOAD_STALE_MS, RELOAD_COVER_CONE_DEG
+local UPDATE_PERIOD_MS, HURT_FRAC, UNDER_FIRE_MS, RELOAD_STALE_MS, RELOAD_COVER_CONE_DEG, HIT_FIGHT_MS, FLANK_TIE_DOT
 local KITE_ARC_DEG, KITE_SPREAD_DEG, KITE_CLEAR_M, REACH_STRAIGHT_FRAC, REACH_PATH_FRAC
 local FLEE_MIN_DIST_M, FLEE_BASE_MIN_DIST_M, FLEE_CONE_COS
 local RETREAT_COVER_NEAR_M, RETREAT_COVER_FAR_M, RETREAT_COVER_MAX_M, RETREAT_LANE_M, NEAR_EMPTY_ROUNDS, NEAR_EMPTY_MIN_MAG
@@ -24,6 +24,7 @@ local TRIGGER_RELOADING, TRIGGER_NEAR_EMPTY, END_ARRIVED_LOADED = "reloading", "
 local TRIGGER_HURT_EXPOSED, TRIGGER_UNARMED_EXPOSED, TRIGGER_HIT_EXPOSED = "hurt_exposed", "unarmed_exposed", "hit_exposed"
 local TRIGGER_HURT, TRIGGER_UNARMED, MANEUVER_FLEE, DECLINE_RAY = "hurt", "unarmed", "flee", "ray"
 local TRIGGER_UNSEEN_HIT, END_SHOOTER_SEEN, END_EMPTY, END_UNSEEN = "unseen_hit", "shooter_seen", "empty", "unseen"
+local TRIGGER_STALLED, TRIGGER_OUT_OF_RANGE, END_SEEN, RANGE_OUT = "stalled", "out_of_range", "seen", "out"
 -- Unit vectors from threats around him that sum shorter than this cancel out, and Flee runs away from the nearest instead.
 local FLEE_CANCEL_SUM = 0.5
 -- A flee target holds no hostile stalkers and no mutants (xsmart.has_creatures).
@@ -34,6 +35,8 @@ local _exposure_dir
 
 -- The movement keys of each pace by facing: the backward and sideways keys facing the enemy, since the legs may turn; the forward key facing his path.
 local _pace_keys = {}
+-- The crouched keys of a crouched body, the same shape.
+local _crouch_keys = {}
 
 local function _is_under_fire(npc, enemy, state, tg)
     return at_core.has_recent_hit(state, tg, UNDER_FIRE_MS)
@@ -63,9 +66,11 @@ local function _get_threats(npc, state, facts)
     return list
 end
 
--- His speed for a pace and a facing: the least of its keys his table has; nil when it has none.
-local function _get_pace_speed(npc, movement, facing)
-    local keys = _pace_keys[facing] and _pace_keys[facing][movement]
+-- His speed for a body's pace, facing and posture, the legs' facing when given: the least of its keys his table has; nil when it has none.
+local function _get_pace_speed(npc, body, legs_facing)
+    local facing = legs_facing or body.facing
+    local table_by_facing = body.posture == xcombat.CROUCH and _crouch_keys or _pace_keys
+    local keys = table_by_facing[facing] and table_by_facing[facing][body.movement]
     if not keys then return nil end
     local least
     for i = 1, #keys do
@@ -77,10 +82,10 @@ end
 
 -- His reach in metres: the speed of the pace he moves at (the body rule's, else the entry's) x the time budget (reach_ms, else the cap) x the route share.
 -- The share is REACH_STRAIGHT_FRAC for a lane checked straight by a ray and REACH_PATH_FRAC for an X-Ray path to a cover; nil without a speed.
-local function _get_reach_m(npc, facts, frac)
+local function _get_reach_m(npc, facts, frac, legs_facing)
     local maneuver = facts.maneuver
     local body = facts.body or maneuver
-    local speed = _get_pace_speed(npc, body.movement, body.facing)
+    local speed = _get_pace_speed(npc, body, legs_facing)
     if not speed then return nil end
     return speed * (maneuver.reach_ms or maneuver.timeout) / 1000 * frac
 end
@@ -273,15 +278,19 @@ end
 -- The body rule, read once at the pick by the maneuvers that take it: aimed at, he faces the aimer and fires walking; else he runs facing his path, weapon up.
 local function _read_body(npc, state, facts)
     local aimer, dist = _find_aimer(npc, state, facts)
+    if state.is_taken_over and state.body then
+        facts.body = state.body
+        return aimer, dist
+    end
     facts.body = aimer and BODY_FACE or BODY_PATH
     return aimer, dist
 end
 
--- The cover search of Reload cover: a good cover, else any, around search_pos inside his reach.
+-- The shared cover search: a good cover, else any, around search_pos within radius, his reach when no radius is given.
 -- It is never nearer the threat than his distance or the threat's optimal range, the smaller; it returns the vertex and the result, or nil and why.
-local function _find_maneuver_cover(npc, state, facts, search_pos)
-    local reach = _get_reach_m(npc, facts, REACH_PATH_FRAC)
-    facts.reach_m = reach
+local function _find_maneuver_cover(npc, state, facts, search_pos, radius)
+    local reach = radius or _get_reach_m(npc, facts, REACH_PATH_FRAC)
+    facts.reach_m = facts.reach_m or reach
     if not reach then return nil, "no_speed" end
     local tp = facts.threat_pos
     local optimal = xcombat.get_weapon_range(xcombat.get_weapon_kind(facts.threat)).optimal
@@ -374,11 +383,11 @@ local function _is_unarmed(npc, facts)
 end
 
 -- The read behind each name a catalog entry may list in unfit.
-local _unfit_reads = { unarmed = _is_unarmed }
+local _unfit_reads = { unarmed = _is_unarmed, hurt = _is_hurt }
 
 -- An unresolved weapon reads as the rifle inside get_range_band, the range table's own fallback.
 local function _is_threat_in_reach(threat, dist)
-    return xcombat.get_range_band(dist, xcombat.get_weapon_kind(threat)) ~= "out"
+    return xcombat.get_range_band(dist, xcombat.get_weapon_kind(threat)) ~= RANGE_OUT
 end
 
 -- His weapon kind, read once per selection; an unresolved weapon reads as the rifle, so the facts holds a value and the trace names it.
@@ -641,7 +650,7 @@ outrange = {
 
     find_destination = function(npc, _enemy, state, _tg, facts)
         local closing = facts.closing_mps
-        local speed = _get_pace_speed(npc, facts.maneuver.movement, facts.maneuver.facing)
+        local speed = _get_pace_speed(npc, facts.maneuver)
         if not speed or (closing and closing >= speed) then
             if at_debug.is_on() then _trace_destination(facts, "[CMB] destination maneuver=outrange id=%s name=%s dist=%.1f closing=%s speed=%s result=%s",
                 show(state.id), show(state.name), state.dist, show(closing), show(speed), speed and "closing" or "no_speed") end
@@ -688,6 +697,145 @@ full_auto = {
     end,
 }
 
+-- Whether the baked cover at tp hides that spot from np at the STRICT floor; a spot off the navmesh reads open, where the engine reads it fully covered.
+local function _is_spot_covered(tp, np)
+    if xcombat.is_point_off_navmesh(tp) then return false end
+    return xcombat.is_concealed(level.vertex_id(tp), _exposure_dir:set(np.x - tp.x, np.y - tp.y, np.z - tp.z), xcombat.COVER_FLOOR.STRICT)
+end
+
+-- The flanks' start on the enemy he tracks at tp: inside his own effective range, the tracked spot on the navmesh and covered toward him.
+local function _can_flank(npc, facts, tp, dist)
+    if xcombat.get_range_band(dist, _get_own_kind(npc, facts)) == RANGE_OUT then return false end
+    return _is_spot_covered(tp, facts.npc_pos)
+end
+
+-- The side a flank goes: away from where the enemy looks, across the line from him; head-on, inside the aimed-at cone, the squad place breaks the tie.
+local function _get_flank_side(npc, enemy, ux, uz)
+    local facing = xcombat.get_facing(enemy)
+    local lean = facing.x * -uz + facing.z * ux
+    if lean > FLANK_TIE_DOT then return -1, "facing" end
+    if lean < -FLANK_TIE_DOT then return 1, "facing" end
+    local squad = xsquad.get_member_squad(npc:id())
+    return (xcombat.get_squad_ordinal(squad and squad.id, npc:id()) % 2 == 0) and -1 or 1, "squad"
+end
+
+-- One line per flank or assault destination check; facts.advance_side names left or right and why, facts.advance_covered the start's read of the enemy's spot.
+local function _trace_advance(state, facts, maneuver_name, result, vid)
+    if not at_debug.is_on() then return end
+    _trace_destination(facts, "[CMB] destination maneuver=%s id=%s name=%s result=%s side=%s dist=%.1f reach_m=%.1f enemy_covered=%s cover=%s body=%s",
+        maneuver_name, show(state.id), show(state.name), result, facts.advance_side or "-", facts.threat_dist or -1, facts.reach_m or -1, facts.advance_covered or "-",
+        vid and show(vid) or "-", facts.body and facts.body.name or "-")
+end
+
+-- The advance's destination, for the flanks and Assault: a point half facts.reach_m away along (dir_x, dir_z), and the cover search there within that half.
+local function _find_advance_cover(npc, state, facts, maneuver_name, dir_x, dir_z)
+    local np, half = facts.npc_pos, facts.reach_m / 2
+    local point = vector():set(np.x + dir_x * half, np.y, np.z + dir_z * half)
+    local vid, result = _find_maneuver_cover(npc, state, facts, point, half)
+    _trace_advance(state, facts, maneuver_name, result, vid)
+    return vid
+end
+
+-- The flanks' destination: across the line from the enemy, on his unwatched side.
+local function _find_flank_cover(npc, state, facts, maneuver_name)
+    local reach = _get_reach_m(npc, facts, REACH_PATH_FRAC)
+    facts.reach_m = reach
+    local np, tp = facts.npc_pos, facts.threat_pos
+    local lx, lz = np.x - tp.x, np.z - tp.z
+    local len = math_sqrt(lx * lx + lz * lz)
+    facts.advance_covered = "y"
+    if not reach or len <= 0 then
+        _trace_advance(state, facts, maneuver_name, reach and "no_line" or "no_speed", nil)
+        return nil
+    end
+    local ux, uz = lx / len, lz / len
+    local side, why = _get_flank_side(npc, facts.threat, ux, uz)
+    facts.advance_side = (side > 0 and "left/" or "right/") .. why
+    return _find_advance_cover(npc, state, facts, maneuver_name, -uz * side, ux * side)
+end
+
+-- The flanks' end line: whether the enemy's spot still hides him from where the stalker ended, the flank's result.
+local function _format_flank_end(npc, enemy, _state)
+    local tp = enemy and xcombat.get_track_pos(npc, enemy, xcombat.can_see(npc, enemy))
+    if not tp then return "enemy_covered_here=-" end
+    return "enemy_covered_here=" .. at_debug.format_flag(_is_spot_covered(tp, npc:position()))
+end
+
+-- Fighting flank's trigger: a static fight, an enemy inside his range who perceived him within hit_fight_ms, the enemy's spot covered toward him.
+fighting_flank = {
+    evaluate = function(npc, enemy, _state, tg, facts)
+        if not facts.stalled then return nil end
+        if xcombat.get_unseen_ms(enemy, npc, tg) > HIT_FIGHT_MS then return nil end
+        local tp = xcombat.get_track_pos(npc, enemy, xcombat.can_see(npc, enemy))
+        local dist = math_sqrt(xmath.get_flat_dist(facts.npc_pos, tp))
+        if not _can_flank(npc, facts, tp, dist) then return nil end
+        _set_threat(facts, enemy, dist, tp)
+        return TRIGGER_STALLED
+    end,
+
+    find_destination = function(npc, _enemy, state, _tg, facts)
+        _read_body(npc, state, facts)
+        return _find_flank_cover(npc, state, facts, "fighting_flank")
+    end,
+
+    format_end = _format_flank_end,
+}
+
+-- Stealth flank's trigger: unperceived by the enemy for hit_fight_ms, the enemy perceived within X-Ray's blind-fire window, the rest as Fighting flank.
+stealth_flank = {
+    evaluate = function(npc, enemy, _state, tg, facts)
+        if xcombat.get_unseen_ms(enemy, npc, tg) <= HIT_FIGHT_MS then return nil end
+        if xcombat.get_unseen_ms(npc, enemy, tg) > xcombat.get_fire_unseen_ms() then return nil end
+        local tp = xcombat.get_track_pos(npc, enemy, false)
+        local dist = math_sqrt(xmath.get_flat_dist(facts.npc_pos, tp))
+        if not _can_flank(npc, facts, tp, dist) then return nil end
+        _set_threat(facts, enemy, dist, tp)
+        return END_UNSEEN
+    end,
+
+    find_destination = function(npc, _enemy, state, _tg, facts)
+        return _find_flank_cover(npc, state, facts, "stealth_flank")
+    end,
+
+    check_end = function(npc, enemy, _state, tg)
+        if enemy and xcombat.get_unseen_ms(enemy, npc, tg) <= HIT_FIGHT_MS then return END_SEEN end
+        return nil
+    end,
+
+    format_end = _format_flank_end,
+}
+
+-- Assault's trigger: the enemy he tracks beyond his own effective range, no hit on him within the under-fire window; a bound toward the enemy clears it.
+assault = {
+    evaluate = function(npc, enemy, state, tg, facts)
+        if at_core.has_recent_hit(state, tg, UNDER_FIRE_MS) then return nil end
+        local tp = xcombat.get_track_pos(npc, enemy, xcombat.can_see(npc, enemy))
+        local dist = math_sqrt(xmath.get_flat_dist(facts.npc_pos, tp))
+        if xcombat.get_range_band(dist, _get_own_kind(npc, facts)) ~= RANGE_OUT then return nil end
+        _set_threat(facts, enemy, dist, tp)
+        return TRIGGER_OUT_OF_RANGE
+    end,
+
+    -- Toward the enemy; facing him while moving toward him, his legs read the forward key, so the reach takes it.
+    find_destination = function(npc, _enemy, state, _tg, facts)
+        _read_body(npc, state, facts)
+        local reach = _get_reach_m(npc, facts, REACH_PATH_FRAC, xcombat.FACE_PATH)
+        facts.reach_m, facts.advance_side, facts.advance_covered = reach, nil, nil
+        local np, tp, dist = facts.npc_pos, facts.threat_pos, facts.threat_dist
+        if not reach or dist <= 0 then
+            _trace_advance(state, facts, "assault", reach and "no_line" or "no_speed", nil)
+            return nil
+        end
+        return _find_advance_cover(npc, state, facts, "assault", (tp.x - np.x) / dist, (tp.z - np.z) / dist)
+    end,
+
+    format_end = function(npc, enemy, _state)
+        if not enemy then return "in_range=-" end
+        local dist = math_sqrt(xmath.get_flat_dist(npc:position(), xcombat.get_track_pos(npc, enemy, xcombat.can_see(npc, enemy))))
+        return "in_range=" .. at_debug.format_flag(xcombat.get_range_band(dist, xcombat.get_weapon_kind(npc) or "w_rifle") ~= RANGE_OUT)
+    end,
+}
+
 -- Pickoff's stance on the record, one line per change; the one writer of state.pickoff_stance, which clear_state clears.
 local function _set_pickoff_stance(state, stance, decline)
     if stance ~= state.pickoff_stance and at_debug.is_on() then
@@ -701,7 +849,7 @@ pickoff = {
     evaluate = function(npc, enemy, state, _tg, facts)
         if not facts.stalled then return nil end
         if _get_enemy_range(npc, enemy, state, facts) ~= RANGE_OUTRANGING then return nil end
-        return "stalled"
+        return TRIGGER_STALLED
     end,
 
     find_destination = function(npc, enemy, state, tg, facts)
@@ -736,6 +884,7 @@ local function _load_config()
     UPDATE_PERIOD_MS = read_int("update_period_ms", 200)
     HURT_FRAC        = read_float("hurt_frac", 0.40)
     UNDER_FIRE_MS    = read_int("under_fire_ms", 2000)
+    HIT_FIGHT_MS     = read_int("hit_fight_ms", 5000)
     KITE_ARC_DEG    = read_int("kite_arc_deg",    45)
     KITE_SPREAD_DEG = read_int("kite_spread_deg", 90)
     KITE_CLEAR_M    = read_float("kite_clear_m",  2)
@@ -750,6 +899,9 @@ local function _load_config()
             [xcombat.WALK] = { "danger_stand_walk_forward" },
             [xcombat.RUN]  = { "danger_stand_run_forward" },
         },
+    }
+    _crouch_keys = {
+        [xcombat.FACE_ENEMY] = { [xcombat.WALK] = { "danger_crouch_walk_backward", "danger_crouch_walk_left", "danger_crouch_walk_right" } },
     }
     BODY_FACE = { name = "face",    fire = xcombat.FIRE,  posture = xcombat.STAND, movement = xcombat.WALK, facing = xcombat.FACE_ENEMY }
     BODY_PATH = { name = "path_up", fire = xcombat.READY, posture = xcombat.STAND, movement = xcombat.RUN,  facing = xcombat.FACE_PATH }
@@ -766,6 +918,7 @@ local function _load_config()
     local counterflank_dist_m   = read_float("counterflank_actor_dist_m", 5)
     COUNTERFLANK_ACTOR_DIST_SQR = counterflank_dist_m * counterflank_dist_m
     PICKOFF_TARGETED_DEG    = read_float("pickoff_targeted_deg", 10)
+    FLANK_TIE_DOT           = math_sin(math_rad(PICKOFF_TARGETED_DEG))
     COUNTERFLANK_TURNED_DEG = read_float("counterflank_turned_deg", 80)
     RELOAD_COVER_CONE_DEG   = read_float("reload_cover_cone_deg", 60)
     RELOAD_STALE_MS         = read_int("reload_stale_ms", 6000)
@@ -776,7 +929,7 @@ function clear_facts(facts)
     facts.faction, facts.kind, facts.enemy_kind, facts.hurt, facts.unarmed = nil, nil, nil, nil, nil
     facts.actor_pos, facts.actor_enemy, facts.threats, facts.destination_lines = nil, nil, nil, nil
     facts.aimer, facts.aimer_dist, facts.rounds, facts.mag, facts.enemy_optimal_m, facts.hit_ms, facts.lvid = nil, nil, nil, nil, nil, nil, nil
-    facts.max_burst = nil
+    facts.max_burst, facts.advance_side, facts.advance_covered = nil, nil, nil
 end
 
 --- Give back the cover a maneuver claimed in vanilla's ledger; the logic owns state.cover_lvid, set by _try_claim_cover.
